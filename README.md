@@ -33,7 +33,7 @@ proxy in front of the web app (sign-in cookies are HTTPS-only).
    cd radiolog
    cp .env.example .env
    # fill in POSTGRES_PASSWORD, RECORDER_API_TOKEN and SECRET_KEY, each with:
-   openssl rand -base64 36
+   openssl rand -hex 32
    # and set ADMIN_USERNAME, ADMIN_PASSWORD and PUBLIC_URL
    ```
 2. Make the folders. The containers run as user 10001, which must own the
