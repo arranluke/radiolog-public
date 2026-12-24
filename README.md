@@ -6,6 +6,8 @@ played and any silences or outages. A web app gives you a player with a
 24-hour timeline, track search, clips you can share, alerts, and an admin
 panel for stations and users.
 
+Note: AI was used to assist development of RadioLog
+
 ## Features
 
 - **Player** with a 24-hour timeline for each station and day: zoom, seek,
