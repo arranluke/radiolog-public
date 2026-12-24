@@ -1,0 +1,17 @@
+# Only web/, recorder/ and db/schema.sql go into the images
+.git
+.github
+tests
+deploy
+docs
+scripts
+config
+recordings
+backups
+**/__pycache__
+**/*.pyc
+**/.ruff_cache
+**/.pytest_cache
+*.md
+.env
+.env.*

@@ -1,0 +1,121 @@
+# RadioLog — recorder + web app + Postgres + Redis.
+# Copy .env.example to .env and fill it in before `docker compose up -d`.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: radiolog-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: radiolog
+      POSTGRES_USER: radiolog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radiolog -d radiolog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Backs up the database every night (and once when it starts) into
+  # BACKUP_DIR, keeping the last 7 days. Only reads from Postgres.
+  db-backup:
+    image: postgres:16-alpine
+    container_name: radiolog-db-backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: radiolog
+      PGDATABASE: radiolog
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./db/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+
+  redis:
+    image: redis:7-alpine
+    container_name: radiolog-recorder-redis
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+
+  recorder:
+    build:
+      context: .
+      dockerfile: recorder/Dockerfile
+    container_name: radiolog-recorder
+    # Non-root image (uid 10001); no Linux capabilities needed (S6)
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    # Deliberately no `depends_on: condition: service_healthy` for the DB:
+    # the recorder must keep recording even if Postgres is down, and it
+    # falls back to its cached config on its own.
+    depends_on: [db, redis]
+    environment:
+      DATABASE_URL: postgresql://radiolog:${POSTGRES_PASSWORD}@db:5432/radiolog
+      REDIS_HOST: redis
+      # This recorder's name and API address, for the web app
+      RECORDER_NODE: ${RECORDER_NODE:-main}
+      RECORDER_CONTINUOUS: ${RECORDER_CONTINUOUS:-false}   # true: one connection, files cut on the hour
+      RECORDER_ADVERTISE_URL: http://recorder:5001
+      RECORDER_API_TOKEN: ${RECORDER_API_TOKEN:?Set RECORDER_API_TOKEN in .env}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+    volumes:
+      - ${RECORDINGS_DIR:-./recordings}:/recordings
+      - ./config:/config
+    # No ports: the control API (5001) is only reachable by the web app
+    # on the internal Docker network. Don't publish it.
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    container_name: radiolog-web
+    # Non-root image (uid 10001); no Linux capabilities needed (S6)
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://radiolog:${POSTGRES_PASSWORD}@db:5432/radiolog
+      RECORDER_API_URL: http://recorder:5001
+      RECORDER_API_TOKEN: ${RECORDER_API_TOKEN}
+      # Whose recordings are in /recordings; other recorders' are fetched
+      # from their API. Must match the recorder's RECORDER_NODE above.
+      RECORDER_NODE: ${RECORDER_NODE:-main}
+      REDIS_HOST: redis
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      APP_NAME: ${APP_NAME:-RadioLog}
+    volumes:
+      - ${RECORDINGS_DIR:-./recordings}:/recordings
+    ports:
+      # Put this behind your HTTPS reverse proxy. Bound to localhost by
+      # default so it isn't reachable directly from outside the host.
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:
+  redisdata:

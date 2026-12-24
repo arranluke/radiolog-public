@@ -1,0 +1,48 @@
+/* Small additions to stock Bootstrap. The player timeline has its own file. */
+.table td, .table th { vertical-align: middle; }
+.text-truncate-240 { max-width: 240px; }
+.np-thumb { width: 36px; height: 36px; object-fit: cover; border-radius: .25rem; flex-shrink: 0; }
+.status-dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; }
+.login-card { max-width: 380px; }
+.min-w-0 { min-width: 0; }
+
+/* Metadata charts */
+.chart-bar { height: 4px; margin-top: 3px; border-radius: 2px; background: var(--bs-primary); opacity: .55; min-width: 2px; }
+.chart-thumb { display: inline-flex; align-items: center; justify-content: center; background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); }
+.chart-table td .min-w-0 { max-width: 36rem; }
+.rule-pattern { white-space: pre-wrap; word-break: break-all; }
+
+/* Stations list: summary cards double as filters */
+.stat-card { border: 1px solid var(--bs-border-color-translucent); background: var(--bs-body-bg); color: inherit; transition: border-color .15s, box-shadow .15s; }
+button.stat-card { padding: 0; }
+.stat-card:hover { border-color: var(--bs-primary-border-subtle); box-shadow: 0 .125rem .5rem rgba(0,0,0,.06); }
+.stat-card.active { border-color: var(--bs-primary); box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), .15); }
+.stat-icon { width: 2.75rem; height: 2.75rem; border-radius: .75rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.3rem; flex-shrink: 0; }
+/* Stations list: recorder health cards, and group headings when grouped by recorder */
+.recorder-card { padding: 0; border: 1px solid var(--bs-border-color-translucent); background: var(--bs-body-bg); color: inherit; transition: border-color .15s, box-shadow .15s; }
+.recorder-card:hover { border-color: var(--bs-primary-border-subtle); box-shadow: 0 .125rem .5rem rgba(0,0,0,.06); }
+#stationTable tr.node-group th { background: var(--bs-tertiary-bg); font-size: .875rem; padding-top: .6rem; padding-bottom: .6rem; scroll-margin-top: 4rem; }
+#stationTable thead th { font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--bs-secondary-color); }
+
+/* Station page */
+.station-avatar { width: 3.5rem; height: 3.5rem; border-radius: 1rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.6rem; flex-shrink: 0; }
+.np-art { width: 56px; height: 56px; object-fit: cover; border-radius: .4rem; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.hour-strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; }
+.hour-cell { height: 1.75rem; border-radius: 3px; display: block; transition: transform .1s; }
+.hour-cell:hover { transform: scaleY(1.15); }
+.hour-full { background: var(--bs-success); }
+.hour-partial { background: var(--bs-warning); }
+.hour-none { background: var(--bs-secondary-bg); border: 1px solid var(--bs-border-color); }
+.hour-current { outline: 2px solid var(--bs-primary); outline-offset: 1px; }
+.legend-swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; vertical-align: -1px; margin-right: .25rem; }
+.settings-list .list-group-item { padding-top: .6rem; padding-bottom: .6rem; }
+
+/* Activity */
+.activity-icon { width: 2rem; height: 2rem; border-radius: 50%; background: var(--bs-tertiary-bg); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+
+/* Station form: Advanced section */
+details.advanced > summary { cursor: pointer; list-style: none; }
+details.advanced > summary::before { content: "\F285"; font-family: bootstrap-icons; display: inline-block; margin-right: .4rem; transition: transform .15s; font-size: .8em; }
+details.advanced[open] > summary::before { transform: rotate(90deg); }
+details.advanced > summary::-webkit-details-marker { display: none; }
+.thead-soft th { background: var(--bs-tertiary-bg) !important; }

@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Settings – {{ app_name }}{% endblock %}
+{% macro invalid(field) %}{{ ' is-invalid' if errors.get(field) }}{% endmacro %}
+{% macro feedback(field) %}{% if errors.get(field) %}<div class="invalid-feedback">{{ errors[field] }}</div>{% endif %}{% endmacro %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% block content %}
+{% include "admin/_tabs.html" %}
+<div class="row"><div class="col-lg-8">
+{% if errors %}<div class="alert alert-danger">Some fields need fixing — see below.</div>{% endif %}
+<form method="post" action="/admin/settings" novalidate id="settingsForm">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5 mb-3">Silence and off-air alerts</h2>
+  <div class="mb-3">
+    <label class="form-label" for="alert_emails">Send alerts to</label>
+    <input class="form-control{{ invalid('alert_emails') }}" id="alert_emails" name="alert_emails"
+           value="{{ (s.alerts.email or [])|join(', ') }}" placeholder="ops@example.com, you@example.com">
+    {{ feedback('alert_emails') }}
+    <div class="form-text">Separate several addresses with commas. Leave empty to turn alerts off.</div>
+  </div>
+  <div class="form-check form-switch mb-2">
+    <input class="form-check-input" type="checkbox" role="switch" id="digest_enabled" name="digest_enabled" {{ 'checked' if s.alerts.digest_enabled }}>
+    <label class="form-check-label" for="digest_enabled">Send a daily summary of silences</label>
+  </div>
+  <div class="row g-2 align-items-center ms-sm-4" id="digestTime">
+    <div class="col-auto"><label class="col-form-label" for="digest_hour">at</label></div>
+    <div class="col-auto">
+      <select class="form-select{{ invalid('digest_hour') }}" id="digest_hour" name="digest_hour">
+        {% for h in range(24) %}<option value="{{ h }}" {{ 'selected' if s.alerts.digest_hour == h }}>{{ '%02d:00'|format(h) }}</option>{% endfor %}
+      </select>
+      {{ feedback('digest_hour') }}
+    </div>
+    <div class="col-auto form-text m-0">UK time, all year round (it follows British Summer Time).</div>
+  </div>
+  <div class="form-check form-switch mb-2 mt-3">
+    <input class="form-check-input" type="checkbox" role="switch" id="offair_enabled" name="offair_enabled" {{ 'checked' if s.alerts.offair_enabled }}>
+    <label class="form-check-label" for="offair_enabled">Email when a station goes off air, and again when it's back</label>
+  </div>
+  <div class="row g-2 align-items-center ms-sm-4" id="offairWait">
+    <div class="col-auto"><label class="col-form-label" for="offair_minutes">after</label></div>
+    <div class="col-auto">
+      <input class="form-control{{ invalid('offair_minutes') }}" style="width:6rem" type="number" min="1" max="1440"
+             id="offair_minutes" name="offair_minutes" value="{{ s.alerts.offair_minutes }}">
+      {{ feedback('offair_minutes') }}
+    </div>
+    <div class="col-auto form-text m-0">minutes with no audio. Shorter drops are recorded on the Gaps page but don't email.</div>
+  </div>
+</div></div>
+
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5 mb-3">Outgoing email (SMTP)</h2>
+  <div class="row g-3">
+    <div class="col-md-8">
+      <label class="form-label" for="smtp_host">Server</label>
+      <input class="form-control" id="smtp_host" name="smtp_host" value="{{ s.smtp.host }}" placeholder="mail.example.com">
+    </div>
+    <div class="col-md-4">
+      <label class="form-label" for="smtp_port">Port</label>
+      <input class="form-control{{ invalid('smtp_port') }}" id="smtp_port" name="smtp_port" type="number" value="{{ s.smtp.port }}">
+      {{ feedback('smtp_port') }}
+    </div>
+    <div class="col-md-6">
+      <label class="form-label" for="smtp_username">Username</label>
+      <input class="form-control" id="smtp_username" name="smtp_username" value="{{ s.smtp.username }}" autocomplete="off">
+    </div>
+    <div class="col-md-6">
+      <label class="form-label" for="smtp_from">Send from <span class="text-body-secondary">(optional)</span></label>
+      <input class="form-control" id="smtp_from" name="smtp_from" value="{{ s.smtp['from'] }}" placeholder="Defaults to the username">
+    </div>
+    <div class="col-12">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="smtp_tls" name="smtp_tls" {{ 'checked' if s.smtp.tls }}>
+        <label class="form-check-label" for="smtp_tls">Use STARTTLS (for port 587; port 465 always uses SSL)</label>
+      </div>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+    <button class="btn btn-outline-secondary" type="submit" formaction="/admin/settings/test-email"><i class="bi bi-send me-1"></i>Send a test email</button>
+    <span class="form-text m-0">Uses what's on this page, even before you save, and sends to the alert addresses above.</span>
+  </div>
+  <div class="alert {{ 'alert-light border' if smtp_password_set else 'alert-warning' }} small mt-3 mb-0">
+    {% if smtp_password_set %}<i class="bi bi-lock me-1"></i>The password is set from the <code>SMTP_PASSWORD</code> environment variable.
+    {% else %}<i class="bi bi-exclamation-triangle me-1"></i>No password set. Add <code>SMTP_PASSWORD</code> to your <code>.env</code> file and restart the containers.{% endif %}
+    Passwords are never stored in the database.
+    {% if smtp_password_set %}{% if smtp_host_pin %}It is only ever sent to <code>{{ smtp_host_pin }}</code> (<code>SMTP_HOST</code>).
+    {% else %}<br><i class="bi bi-exclamation-triangle me-1 text-warning"></i>Also set <code>SMTP_HOST</code> to this server's name, so the password can't be sent to any other server.{% endif %}{% endif %}
+  </div>
+</div></div>
+
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5 mb-3">Clips</h2>
+  <label class="form-label" for="clip_retention_days">Delete clips after</label>
+  <div class="input-group has-validation" style="max-width: 14rem">
+    <input class="form-control{{ invalid('clip_retention_days') }}" id="clip_retention_days" name="clip_retention_days" type="number" min="1" value="{{ s.clips.retention_days }}">
+    <span class="input-group-text">days</span>
+    {{ feedback('clip_retention_days') }}
+  </div>
+  <div class="form-text">Clip links stop working after this.</div>
+</div></div>
+
+<div class="mb-4">
+  <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1"></i>Save settings</button>
+</div>
+</form>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var on = document.getElementById('digest_enabled'), t = document.getElementById('digestTime');
+  function sync() { t.classList.toggle('opacity-50', !on.checked); }
+  on.addEventListener('change', sync); sync();
+  var oa = document.getElementById('offair_enabled'), ow = document.getElementById('offairWait');
+  function syncOa() { ow.classList.toggle('opacity-50', !oa.checked); }
+  oa.addEventListener('change', syncOa); syncOa();
+})();
+</script>
+{% endblock %}

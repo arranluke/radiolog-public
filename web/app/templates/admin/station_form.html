@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Add station' if is_new else 'Edit ' ~ s.name }} – {{ app_name }}{% endblock %}
+{% macro invalid(field) %}{{ ' is-invalid' if errors.get(field) }}{% endmacro %}
+{% macro feedback(field) %}{% if errors.get(field) %}<div class="invalid-feedback">{{ errors[field] }}</div>{% endif %}{% endmacro %}
+{% block content %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="/admin/stations">Stations</a></li>
+  {% if is_new %}<li class="breadcrumb-item active" aria-current="page">Add station</li>
+  {% else %}<li class="breadcrumb-item"><a href="/admin/stations/{{ s.id }}">{{ s.display_name or s.name }}</a></li>
+  <li class="breadcrumb-item active" aria-current="page">Edit settings</li>{% endif %}
+</ol></nav>
+<h1 class="h3 mb-4">{{ 'Add station' if is_new else 'Edit ' ~ (s.display_name or s.name) }}</h1>
+
+{% if errors %}<div class="alert alert-danger">Some fields need fixing — see below.</div>{% endif %}
+
+<form method="post" novalidate>
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="row g-4">
+<div class="col-lg-8">
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="h5 mb-3">Station</h2>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label" for="name">Name</label>
+        {% if is_new %}
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ s.name }}"
+               pattern="[A-Za-z0-9_\-]+" required placeholder="e.g. MyStation">
+        {{ feedback('name') }}
+        <div class="form-text">Used as the recordings folder name, so it can't be changed later. Letters, numbers, - and _ only.</div>
+        {% else %}
+        <input class="form-control" id="name" value="{{ s.name }}" disabled>
+        <div class="form-text">The name is the recordings folder, so it can't be changed.</div>
+        {% endif %}
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="display_name">Display name <span class="text-body-secondary">(optional)</span></label>
+        <input class="form-control" id="display_name" name="display_name" value="{{ s.display_name or '' }}" placeholder="e.g. Capital Liverpool">
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="url">Stream URL</label>
+        <div class="input-group has-validation">
+          <input class="form-control{{ invalid('url') }}" id="url" name="url" value="{{ s.url }}" type="url" required placeholder="https://…">
+          <button class="btn btn-outline-secondary" type="button" id="testStream"><i class="bi bi-soundwave me-1"></i>Test stream</button>
+          {{ feedback('url') }}
+        </div>
+        <div id="testResult" class="small mt-2" aria-live="polite"></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="h5 mb-3">Recording</h2>
+    <div class="row g-3">
+      <div class="col-md-5">
+        <label class="form-label" for="retention_days">Keep recordings for</label>
+        <div class="input-group has-validation">
+          <input class="form-control{{ invalid('retention_days') }}" id="retention_days" name="retention_days"
+                 type="number" min="1" max="3650" value="{{ s.retention_days }}" required>
+          <span class="input-group-text">days</span>
+          {{ feedback('retention_days') }}
+        </div>
+      </div>
+      {% if recorders|length > 1 or s.recorder or errors.get('recorder') %}
+      <div class="col-md-7">
+        <label class="form-label" for="recorder">Recorder</label>
+        <select class="form-select{{ invalid('recorder') }}" id="recorder" name="recorder">
+          <option value="" {{ 'selected' if not s.recorder }}>Any recorder (shared out evenly)</option>
+          {% for n in recorders %}<option value="{{ n.name }}" {{ 'selected' if n.name == s.recorder }}>{{ n.name }}{{ '' if n.alive else ' (not running)' }}</option>{% endfor %}
+        </select>
+        {{ feedback('recorder') }}
+        <div class="form-text">Pinned stations stay on that recorder. If it stops, the others record them until it's back.</div>
+      </div>
+      {% endif %}
+    </div>
+
+    <details class="advanced mt-4" {{ 'open' if errors.get('bitrate') or errors.get('timezone') }}>
+      <summary class="fw-semibold">Advanced <span class="fw-normal text-body-secondary small ms-1" id="advSummary">{{ s.bitrate }} · {{ s.timezone }}{{ ' · playlist URL' if s.pls }}</span></summary>
+      <div class="row g-3 mt-1">
+        <div class="col-md-5">
+          <label class="form-label" for="bitrate">Bitrate</label>
+          <select class="form-select{{ invalid('bitrate') }}" id="bitrate" name="bitrate">
+            {% for b in bitrates %}<option value="{{ b }}" {{ 'selected' if b == s.bitrate }}>{{ b }}bps</option>{% endfor %}
+          </select>
+          {{ feedback('bitrate') }}
+          <div class="form-text">96k suits most music. Below 48k is raised to 48k for AAC.</div>
+        </div>
+        <div class="col-md-7">
+          <label class="form-label" for="timezone">Station timezone</label>
+          <input class="form-control{{ invalid('timezone') }}" id="timezone" name="timezone" list="tzList"
+                 value="{{ s.timezone }}" required autocomplete="off">
+          <datalist id="tzList">{% for tz in timezones %}<option value="{{ tz }}">{% endfor %}</datalist>
+          {{ feedback('timezone') }}
+          <div class="form-text">Days and times in the player follow this.</div>
+        </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="pls" name="pls" {{ 'checked' if s.pls }}>
+          <label class="form-check-label" for="pls">This URL is a playlist (.pls) that points to the real stream</label>
+          <div class="form-text">URLs ending in .pls are detected automatically. Tick this for playlist URLs that don't.</div>
+        </div>
+      </div>
+      </div>
+    </details>
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="h5 mb-3">Track information</h2>
+    <div class="row g-3">
+      <div class="col-md-5">
+        <label class="form-label" for="metadata_type">Source</label>
+        <select class="form-select{{ invalid('metadata_type') }}" id="metadata_type" name="metadata_type">
+          {% for value, label in metadata_types %}<option value="{{ value }}" {{ 'selected' if value == s.metadata_type }}>{{ label }}</option>{% endfor %}
+        </select>
+        {{ feedback('metadata_type') }}
+      </div>
+      <div class="col-md-7" id="metadataUrlGroup">
+        <label class="form-label" for="metadata_url">Metadata API URL</label>
+        <input class="form-control{{ invalid('metadata_url') }}" id="metadata_url" name="metadata_url" value="{{ s.metadata_url or '' }}" type="url">
+        {{ feedback('metadata_url') }}
+      </div>
+      <div class="col-md-7" id="metadataSourceGroup">
+        <label class="form-label" for="metadata_source">Copy track info from</label>
+        <select class="form-select{{ invalid('metadata_source') }}" id="metadata_source" name="metadata_source">
+          <option value="">Choose a station</option>
+          {% for c in copy_sources %}
+          <option value="{{ c.name }}" {{ 'selected' if c.name == s.metadata_source }}>{{ c.display_name or c.name }}{{ ' (not recording)' if not c.enabled }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback('metadata_source') }}
+        <div class="form-text">For stations carrying the same programme. Tracks are logged at the times the other station played them, so regional breaks may make them a little out.</div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="backfill" name="backfill" {{ 'checked' if is_new or s.metadata_type != 'copy' }}>
+          <label class="form-check-label" for="backfill">Also fill in past track history from that station</label>
+        </div>
+      </div>
+      {% if copied_by %}
+      <div class="col-12">
+        <div class="alert alert-light border small mb-0">
+          <i class="bi bi-link-45deg me-1"></i>{{ copied_by|join(', ') }} {{ 'copies' if copied_by|length == 1 else 'copy' }} track info from this station.
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div></div>
+
+
+  <div class="card mb-4"><div class="card-body">
+    <label class="form-label" for="notes">Notes <span class="text-body-secondary">(optional)</span></label>
+    <textarea class="form-control" id="notes" name="notes" rows="2" placeholder="Anything worth remembering about this station">{{ s.notes or '' }}</textarea>
+  </div></div>
+
+</div>
+<div class="col-lg-4">
+  <div class="card mb-4 position-sticky" style="top: 5rem"><div class="card-body">
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" role="switch" id="enabled" name="enabled" {{ 'checked' if s.enabled }}>
+      <label class="form-check-label" for="enabled">Record this station</label>
+    </div>
+    <div class="form-check form-switch mb-4">
+      <input class="form-check-input" type="checkbox" role="switch" id="silence_alerts" name="silence_alerts" {{ 'checked' if s.silence_alerts }}>
+      <label class="form-check-label" for="silence_alerts">Email me when it goes silent or off air</label>
+    </div>
+    <button class="btn btn-primary w-100 mb-2" type="submit">{{ 'Add station' if is_new else 'Save changes' }}</button>
+    <a class="btn btn-outline-secondary w-100" href="{{ '/admin/stations' if is_new else '/admin/stations/' ~ s.id }}">Cancel</a>
+    {% if not is_new %}
+    <p class="form-text mt-3 mb-0">Saving restarts this station's recording if anything that affects it changed (a few seconds are missed).</p>
+    {% endif %}
+  </div></div>
+</div>
+</div>
+</form>
+
+{% if not is_new %}
+<div class="card border-danger mt-2"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+  <div class="me-auto">
+    <div class="fw-semibold">Delete station</div>
+    <div class="small text-body-secondary">Stops recording and removes the settings. Recordings already on disk are kept.</div>
+  </div>
+  <form method="post" action="/admin/stations/{{ s.id }}/delete"
+        data-confirm="Delete {{ s.name }}? Recording stops now. Files on disk are kept.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-outline-danger" type="submit">Delete station</button>
+  </form>
+</div></div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var type = document.getElementById('metadata_type');
+  var grp = document.getElementById('metadataUrlGroup');
+  var src = document.getElementById('metadataSourceGroup');
+  function syncMeta() {
+    grp.hidden = {{ url_types|tojson }}.indexOf(type.value) === -1;
+    src.hidden = type.value !== 'copy';
+  }
+  type.addEventListener('change', syncMeta); syncMeta();
+
+  var btn = document.getElementById('testStream'), out = document.getElementById('testResult');
+  // Escapes quotes too, so it is safe inside attributes as well as text.
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  }
+  btn.addEventListener('click', async function () {
+    btn.disabled = true;
+    out.className = 'small mt-2 text-body-secondary';
+    out.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Connecting to the stream…';
+    try {
+      var res = await fetch('/admin/stations/test', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken()},
+        body: JSON.stringify({url: document.getElementById('url').value, pls: document.getElementById('pls').checked})
+      });
+      var js = await res.json();
+      if (js.ok) {
+        var bits = [js.codec && js.codec.toUpperCase(), js.bitrate_k && (js.bitrate_k + ' kbps'),
+                    js.sample_rate && (js.sample_rate / 1000 + ' kHz'),
+                    js.channels && (js.channels === 1 ? 'mono' : js.channels === 2 ? 'stereo' : js.channels + ' channels')]
+                   .filter(Boolean).join(', ');
+        out.className = 'small mt-2 text-success';
+        out.innerHTML = '<i class="bi bi-check-circle me-1"></i>Stream works: ' + esc(bits) +
+          (js.name ? '<br>Station name: ' + esc(js.name) : '') +
+          (js.now_playing ? '<br>Playing: ' + esc(js.now_playing) : '') +
+          (js.resolved_url ? '<br>Playlist points to: ' + esc(js.resolved_url) : '');
+      } else {
+        out.className = 'small mt-2 text-danger';
+        out.innerHTML = '<i class="bi bi-x-circle me-1"></i>' + esc(js.message);
+      }
+    } catch (e) {
+      out.className = 'small mt-2 text-danger';
+      out.textContent = 'Test failed: ' + e.message;
+    }
+    btn.disabled = false;
+  });
+})();
+</script>
+{% endblock %}

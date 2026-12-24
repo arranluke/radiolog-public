@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+{% set label = s.display_name or s.name %}
+{% block title %}{{ label }} – {{ app_name }}{% endblock %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% macro dur(secs) %}{{ (secs or 0)|int|dur }}{% endmacro %}
+{% block content %}
+
+<nav aria-label="breadcrumb"><ol class="breadcrumb mb-3">
+  <li class="breadcrumb-item"><a href="/admin/stations">Stations</a></li>
+  <li class="breadcrumb-item active" aria-current="page">{{ label }}</li>
+</ol></nav>
+
+{# ---------------------------------------------------------------- header #}
+<div class="card shadow-sm mb-4 station-hero">
+  <div class="card-body p-4">
+    <div class="d-flex flex-wrap align-items-start gap-3">
+      <div class="station-avatar bg-{{ 'success' if r.status == 'running' else 'danger' if r.status in ('offair', 'silent') else 'warning' if r.status in ('stopped', 'degraded') else 'secondary' }}-subtle">
+        <i class="bi bi-broadcast-pin"></i>
+      </div>
+      <div class="me-auto min-w-0">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <h1 class="h3 mb-0">{{ label }}</h1>
+          <span class="badge text-bg-{{ r.badge[0] }} fs-6 fw-medium">{{ r.badge[1] }}</span>
+        </div>
+        <div class="text-body-secondary small mt-1">
+          {% if s.display_name %}<span class="font-monospace">{{ s.name }}</span> · {% endif %}
+          {{ tz.key }} · {{ local_now.strftime('%H:%M') }} station time
+          {% if r.live.node %} · recorded by <strong>{{ r.live.node }}</strong>{% if r.live.handing_over %} (moving){% endif %}{% endif %}
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" href="/player?station={{ s.name }}"><i class="bi bi-play-fill me-1"></i>Listen</a>
+        {% if s.enabled %}
+        <form method="post" action="/admin/stations/{{ s.name }}/restart" data-confirm="Restart {{ s.name }}? A few seconds of audio will be missed.">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-arrow-clockwise me-1"></i>Restart</button>
+        </form>
+        <form method="post" action="/admin/stations/{{ s.name }}/disable" data-confirm="Stop recording {{ s.name }}? Existing recordings are kept.">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-outline-danger" type="submit"><i class="bi bi-stop-fill me-1"></i>Stop recording</button>
+        </form>
+        {% else %}
+        <form method="post" action="/admin/stations/{{ s.name }}/enable">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-success" type="submit"><i class="bi bi-play-circle me-1"></i>Start recording</button>
+        </form>
+        {% endif %}
+        <a class="btn btn-outline-primary" href="/admin/stations/{{ s.id }}/edit"><i class="bi bi-pencil me-1"></i>Edit settings</a>
+      </div>
+    </div>
+
+    {% if health.problems %}
+    <div class="alert alert-danger small mt-3 mb-0">
+      {% for p in health.problems %}<div><i class="bi bi-exclamation-octagon me-1"></i>{{ p }}</div>{% endfor %}
+    </div>
+    {% elif r.status == 'offair' %}
+    <div class="alert alert-danger small mt-3 mb-0"><i class="bi bi-broadcast me-1"></i>
+      Off air: the stream hasn't sent any audio since {{ r.off_air_since.astimezone(tz).strftime('%a %d %b, %H:%M:%S') }}.
+      Recording starts again by itself when it's back. If the station is on air, check its stream address.</div>
+    {% elif r.status == 'silent' %}
+    <div class="alert alert-danger small mt-3 mb-0"><i class="bi bi-volume-mute-fill me-1"></i>
+      This station is silent right now. <a class="alert-link" href="/gaps?station={{ s.name }}&period=24h">See it on the Gaps page</a>.</div>
+    {% elif r.status == 'stopped' %}
+    <div class="alert alert-warning small mt-3 mb-0"><i class="bi bi-exclamation-triangle me-1"></i>
+      This station should be recording, but no recorder has it running. Try Restart; if that doesn't help, check the recorder logs.</div>
+    {% elif r.status == 'degraded' %}
+    <div class="alert alert-warning small mt-3 mb-0"><i class="bi bi-exclamation-triangle me-1"></i>
+      The recorder has this station but isn't currently capturing audio. It reconnects by itself; Restart forces it.</div>
+    {% elif not s.enabled %}
+    <div class="alert alert-secondary small mt-3 mb-0"><i class="bi bi-info-circle me-1"></i>
+      Not recording. Existing recordings are kept for {{ s.retention_days }} day{{ 's' if s.retention_days != 1 }} as usual.</div>
+    {% endif %}
+
+    {# Last 24 hours, hour by hour #}
+    <div class="mt-4">
+      <div class="d-flex justify-content-between small text-body-secondary mb-1">
+        <span>Recorded, last 24 hours</span>
+        <span class="d-none d-sm-inline">
+          <span class="legend-swatch bg-success"></span>Full hour
+          <span class="legend-swatch bg-warning ms-2"></span>Part
+          <span class="legend-swatch bg-body-secondary border ms-2"></span>Nothing
+        </span>
+      </div>
+      <div class="hour-strip" role="list">
+        {% for h in hours %}
+        <a role="listitem" href="{{ h.url }}" class="hour-cell hour-{{ h.state }}{{ ' hour-current' if h.current }}"
+           title="{{ h.label }}: {{ (h.frac * 100)|round|int }}% recorded{{ ' (this hour so far)' if h.current }}">
+          <span class="visually-hidden">{{ h.label }} {{ (h.frac * 100)|round|int }}%</span></a>
+        {% endfor %}
+      </div>
+      <div class="d-flex justify-content-between small text-body-secondary mt-1">
+        <span>{{ hours[0].label }}</span><span>{{ hours[12].label }}</span><span>now</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ---------------------------------------------------------------- key numbers #}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small"><i class="bi bi-soundwave me-1"></i>Last audio</div>
+    <div class="fs-4 fw-semibold">{{ r.live.last_seen|ago if r.live.last_seen else '—' }}</div>
+    <div class="small text-body-secondary">{{ r.live.stall_count or 0 }} reconnect{{ '' if (r.live.stall_count or 0)|int == 1 else 's' }} since the recorder started</div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small"><i class="bi bi-volume-mute me-1"></i>Silences, 24 hours</div>
+    <div class="fs-4 fw-semibold {{ 'text-danger' if sil.n24 }}">{{ sil.n24 }}</div>
+    <div class="small text-body-secondary">{{ dur(sil.secs24) if sil.n24 else 'None' }}{{ ' in total' if sil.n24 }}</div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small"><i class="bi bi-calendar-week me-1"></i>Silences, 7 days</div>
+    <div class="fs-4 fw-semibold">{{ sil.n7 }}</div>
+    <div class="small text-body-secondary">{{ dur(sil.secs7) if sil.n7 else 'None' }}{{ ' in total' if sil.n7 }}</div>
+  </div></div></div>
+  <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small"><i class="bi bi-hdd me-1"></i>Recordings kept</div>
+    <div class="fs-4 fw-semibold">{{ rec_stats.secs|span if rec_stats.files else '—' }}</div>
+    <div class="small text-body-secondary">
+      {% if rec_stats.files %}{{ rec_stats.bytes|filesize }} · since {{ rec_stats.oldest.astimezone(tz).strftime('%-d %b') }}{% else %}Nothing yet{% endif %}
+    </div>
+  </div></div></div>
+</div>
+
+<div class="row g-4">
+{# ---------------------------------------------------------------- left #}
+<div class="col-lg-8">
+
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center">
+      <span class="fw-semibold me-auto"><i class="bi bi-music-note-list me-1"></i>Recent tracks</span>
+      <a class="small" href="/metadata/search?station={{ s.name }}">Search all tracks</a>
+    </div>
+    {% if tracks %}
+    <ul class="list-group list-group-flush">
+      {% for t in tracks %}
+      <li class="list-group-item d-flex align-items-center gap-3 {{ 'py-3' if loop.first }}">
+        {% if t.song_image|https %}
+          <img class="{{ 'np-art' if loop.first else 'np-thumb' }}" width="{{ 56 if loop.first else 36 }}" height="{{ 56 if loop.first else 36 }}" src="{{ t.song_image|https }}" alt="" loading="lazy" data-fallback-class="{{ 'np-art' if loop.first else 'np-thumb' }} chart-thumb">
+        {% else %}<span class="{{ 'np-art' if loop.first else 'np-thumb' }} chart-thumb"><i class="bi bi-music-note"></i></span>{% endif %}
+        <div class="min-w-0 me-auto">
+          {% if loop.first %}<div class="small text-body-secondary">Latest</div>{% endif %}
+          <div class="text-truncate {{ 'fw-semibold fs-5' if loop.first }}" title="Sent as: {{ t.title }}">{{ t.label }}</div>
+          {% if t.song_album and loop.first %}<div class="small text-body-secondary text-truncate">{{ t.song_album }}</div>{% endif %}
+        </div>
+        <span class="small text-body-secondary text-nowrap" title="{{ t.local.strftime('%Y-%m-%d %H:%M:%S %Z') }}">{{ t.local.strftime('%H:%M') }} · {{ t.ts|ago }}</span>
+        <a class="btn btn-sm btn-outline-primary" href="{{ t.listen_url }}" title="Listen from here"><i class="bi bi-play-fill"></i><span class="visually-hidden">Listen</span></a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="card-body text-body-secondary small">
+      {% if s.metadata_type == 'none' %}Track info is turned off for this station.{% else %}No tracks logged yet.{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center">
+      <span class="fw-semibold me-auto"><i class="bi bi-volume-mute me-1"></i>Silences, last 7 days</span>
+      <a class="small" href="/gaps?station={{ s.name }}&period=7d">Open in Gaps</a>
+    </div>
+    {% if silences %}
+    <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead class="thead-soft"><tr><th class="ps-3">When ({{ local_now.strftime('%Z') }})</th><th class="text-end">Length</th><th></th></tr></thead>
+      <tbody>
+      {% for e in silences %}
+      <tr class="{{ 'table-danger' if e.ongoing }}">
+        <td class="ps-3 text-nowrap"><span class="text-body-secondary">{{ e.local.strftime('%a %-d %b') }}</span> {{ e.local.strftime('%H:%M:%S') }}</td>
+        <td class="text-end text-nowrap">
+          {% if e.ongoing %}<span class="badge text-bg-danger">Still silent</span> {{ e.secs|dur }}
+          {% elif e.secs is none %}<span class="text-body-secondary" title="The recorder restarted before this silence ended">Unknown</span>
+          {% else %}{{ e.secs|dur }}{% endif %}
+        </td>
+        <td class="text-end pe-3"><a class="btn btn-sm btn-outline-primary" href="{{ e.listen_url }}"><i class="bi bi-play-fill"></i> Listen</a></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if sil.n7 > silences|length %}<div class="card-footer small text-body-secondary">Showing the latest {{ silences|length }} of {{ sil.n7 }}.</div>{% endif %}
+    {% else %}
+    <div class="card-body text-success small"><i class="bi bi-check-circle me-1"></i>No silences in the last 7 days.</div>
+    {% endif %}
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center">
+      <span class="fw-semibold me-auto"><i class="bi bi-clock-history me-1"></i>Recent changes</span>
+      <a class="small" href="/admin/activity?station={{ s.name }}">All activity</a>
+    </div>
+    {% if activity %}
+    <ul class="list-group list-group-flush small">
+      {% for a in activity %}
+      <li class="list-group-item d-flex gap-3">
+        <i class="bi {{ a.icon }} {{ 'text-' ~ a.tone if a.tone }} mt-1"></i>
+        <div class="me-auto">
+          <div>{{ a.text }}</div>
+          {% for label, old, new in a.changes %}<div class="text-body-secondary">{{ label }}: {% if old %}{{ old }} → {% endif %}{{ new }}</div>{% endfor %}
+        </div>
+        <div class="text-body-secondary text-nowrap text-end" title="{{ a.at|dt('%Y-%m-%d %H:%M:%S') }}">{{ a.username or 'System' }}<br>{{ a.at|ago }}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="card-body small text-body-secondary">No changes recorded.</div>
+    {% endif %}
+  </div>
+</div>
+
+{# ---------------------------------------------------------------- right #}
+<div class="col-lg-4">
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center">
+      <span class="fw-semibold me-auto"><i class="bi bi-sliders me-1"></i>Settings</span>
+      <a class="btn btn-sm btn-outline-primary" href="/admin/stations/{{ s.id }}/edit">Edit</a>
+    </div>
+    <ul class="list-group list-group-flush small settings-list">
+      <li class="list-group-item">
+        <div class="text-body-secondary">Stream URL</div>
+        <div class="d-flex align-items-center gap-2">
+          <code class="text-break flex-grow-1" id="streamUrl">{{ s.url }}</code>
+          <button class="btn btn-sm btn-link p-0" type="button" data-copy="#streamUrl" title="Copy"><i class="bi bi-clipboard"></i><span class="visually-hidden">Copy</span></button>
+        </div>
+        {% if s.pls %}<span class="badge text-bg-light border mt-1">Playlist (.pls)</span>{% endif %}
+      </li>
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Recording</span>
+        {% if s.enabled %}<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>On</span>{% else %}<span>Off</span>{% endif %}</li>
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Silence emails</span>
+        {% if s.silence_alerts %}<span class="text-success"><i class="bi bi-envelope-check me-1"></i>On</span>{% else %}<span>Off</span>{% endif %}</li>
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Bitrate</span><span>{{ s.bitrate }}bps</span></li>
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Keep recordings for</span><span>{{ s.retention_days }} day{{ 's' if s.retention_days != 1 }}</span></li>
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Timezone</span><span>{{ s.timezone }}</span></li>
+      <li class="list-group-item">
+        <div class="d-flex justify-content-between"><span class="text-body-secondary">Track info</span>
+          <span class="text-end">{% if s.metadata_type == 'copy' %}Copied from
+            {% if source %}<a href="/admin/stations/{{ source.id }}">{{ source.display_name or source.name }}</a>{% if not source.enabled %} <span class="badge text-bg-warning">not recording</span>{% endif %}
+            {% else %}{{ s.metadata_source }}{% endif %}
+          {% else %}{{ metadata_labels[s.metadata_type] }}{% endif %}</span></div>
+        {% if s.metadata_url %}<code class="d-block text-break mt-1">{{ s.metadata_url }}</code>{% endif %}
+      </li>
+      {% if copied_by %}
+      <li class="list-group-item"><div class="text-body-secondary mb-1"><i class="bi bi-link-45deg"></i> Copying track info from this station</div>
+        {% for c in copied_by %}<a class="badge text-bg-light border text-decoration-none me-1" href="/admin/stations/{{ c.id }}">{{ c.display_name or c.name }}</a>{% endfor %}</li>
+      {% endif %}
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Added</span><span>{{ s.created_at|ago }}</span></li>
+      <li class="list-group-item d-flex justify-content-between"><span class="text-body-secondary">Last changed</span><span>{{ s.updated_at|ago }}</span></li>
+    </ul>
+  </div>
+
+
+  {% if s.notes %}
+  <div class="card mb-4 border-warning-subtle">
+    <div class="card-header bg-warning-subtle fw-semibold"><i class="bi bi-sticky me-1"></i>Notes</div>
+    <div class="card-body small" style="white-space: pre-line">{{ s.notes }}</div>
+  </div>
+  {% endif %}
+
+  <div class="card mb-4">
+    <div class="card-header fw-semibold"><i class="bi bi-people me-1"></i>Who can listen</div>
+    <div class="card-body small">
+      <p class="mb-2">Owners and admins, plus {{ viewers|length }} viewer{{ '' if viewers|length == 1 else 's' }}.</p>
+      {% for v in viewers %}<span class="badge text-bg-light border me-1 mb-1">{{ v.username }}</span>{% endfor %}
+      <div class="mt-2"><a href="/admin/users">Manage users</a></div>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-header fw-semibold"><i class="bi bi-box-arrow-up-right me-1"></i>Elsewhere</div>
+    <div class="list-group list-group-flush small">
+      <a class="list-group-item list-group-item-action" href="/player?station={{ s.name }}"><i class="bi bi-play-circle me-2"></i>Player and timeline</a>
+      <a class="list-group-item list-group-item-action" href="/metadata/search?station={{ s.name }}"><i class="bi bi-search me-2"></i>Track search</a>
+      <a class="list-group-item list-group-item-action" href="/gaps?station={{ s.name }}"><i class="bi bi-volume-mute me-2"></i>Silences</a>
+    </div>
+  </div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+document.querySelectorAll('[data-copy]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var text = document.querySelector(btn.dataset.copy).textContent;
+    navigator.clipboard && navigator.clipboard.writeText(text).then(function () {
+      btn.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+      setTimeout(function () { btn.innerHTML = '<i class="bi bi-clipboard"></i>'; }, 1500);
+    });
+  });
+});
+</script>
+{% endblock %}

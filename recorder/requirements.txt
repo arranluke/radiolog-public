@@ -1,0 +1,8 @@
+pyyaml>=6.0,<7
+requests>=2.32,<3
+redis>=5,<9
+flask>=3.1,<4
+tzdata
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+waitress>=3.0,<4

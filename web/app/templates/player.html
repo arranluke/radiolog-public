@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}{{ (station ~ ' ' ~ date ~ ' – ') if station }}{{ app_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('player.css') }}">{% endblock %}
+{% block main_class %}container-xxl py-3{% endblock %}
+{% block content %}
+
+<form method="get" action="/player" class="row g-2 align-items-end mb-3" id="selectorForm">
+  <div class="col-sm-5 col-md-4 col-lg-3">
+    <label class="form-label small mb-1" for="stationSel">Station</label>
+    <select class="form-select" id="stationSel" name="station" required>
+      <option value="">Choose a station</option>
+      {% for s in stations %}
+      <option value="{{ s.name }}" {{ 'selected' if s.name == station }}>{{ s.display_name or s.name }}{{ ' (not recording)' if not s.enabled }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-4 col-md-3 col-lg-2">
+    <label class="form-label small mb-1" for="dateSel">Date</label>
+    <input class="form-control" id="dateSel" type="date" name="date" value="{{ date or '' }}" required>
+  </div>
+  <div class="col-auto d-flex gap-2">
+    <button class="btn btn-primary" type="submit">Load</button>
+    {% if station and date != today %}
+    <a class="btn btn-outline-secondary" href="/player?station={{ station }}&date={{ today }}">Today</a>
+    {% endif %}
+  </div>
+  {% if station %}
+  <div class="col-auto ms-auto text-end">
+    <div class="small text-body-secondary">Time at station</div>
+    <div class="fw-semibold" id="clockDisplay">&nbsp;</div>
+  </div>
+  {% endif %}
+</form>
+
+{% if not stations %}
+<div class="text-center text-body-secondary py-5">
+  <i class="bi bi-broadcast display-5 d-block mb-3"></i>
+  <p class="mb-1">There are no stations you can listen to yet.</p>
+  {% if is_admin(user) %}<a href="/admin/stations/new">Add a station</a>{% else %}<p>Ask an admin to give you access.</p>{% endif %}
+</div>
+{% elif not station %}
+<div class="text-center text-body-secondary py-5">
+  <i class="bi bi-clock-history display-5 d-block mb-3"></i>
+  <p>Choose a station and date to open that day's recordings.</p>
+</div>
+{% else %}
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card mb-3">
+      <div class="card-body pb-2">
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">
+          <label class="d-flex align-items-center gap-2 mb-0" for="zoomSlider">
+            <i class="bi bi-zoom-in" aria-hidden="true"></i><span class="visually-hidden">Zoom</span>
+            <input type="range" class="form-range" id="zoomSlider" min="0" max="1000" value="268" style="width: 9rem">
+          </label>
+          <span class="d-flex align-items-center gap-1"><span class="swatch swatch-rec"></span>Recorded</span>
+          <span class="d-flex align-items-center gap-1"><span class="swatch swatch-silence"></span>Silence</span>
+          <span class="d-flex align-items-center gap-1"><span class="swatch swatch-missing"></span>No recording</span>
+          <span class="ms-auto text-body-secondary d-none d-md-inline">Click to play, drag to scroll, Ctrl+scroll to zoom</span>
+        </div>
+        <div id="timelineWrap" tabindex="0" aria-label="Recording timeline">
+          <div id="timelineCanvas">
+            <div id="hourLabels"></div>
+            <div id="trackBar"></div>
+            <div id="playhead"></div>
+          </div>
+        </div>
+        <div id="tlTooltip" class="tooltip-lite"></div>
+        <div id="tlError" class="alert alert-danger py-2 mt-2 mb-0" hidden></div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center">
+        <span class="fw-semibold me-auto">Track history</span>
+        <span class="small text-body-secondary" id="npCount"></span>
+      </div>
+      <div class="list-group list-group-flush" id="npList">
+        <div class="list-group-item text-body-secondary small placeholder-glow"><span class="placeholder col-6"></span></div>
+      </div>
+      <div class="card-footer" id="npPager" hidden></div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card mb-3">
+      <div class="card-body">
+        <audio id="audioPlayer" preload="metadata"></audio>
+        <div class="d-flex align-items-baseline justify-content-between mb-1">
+          <div class="fs-4 fw-semibold" id="playerCurrent">--:--:--</div>
+          <span class="badge text-bg-danger" id="liveBadge" hidden>Recording now</span>
+        </div>
+        <div id="playerNowPlaying" class="d-flex align-items-center gap-2 small mb-3" style="min-height: 2.25rem"></div>
+        <div class="d-flex justify-content-center align-items-center gap-2 mb-3">
+          <button class="btn btn-outline-secondary btn-sm" id="rew30" type="button">-30s</button>
+          <button class="btn btn-outline-secondary btn-sm" id="rew10" type="button">-10s</button>
+          <button class="btn btn-primary rounded-circle play-btn" id="playPauseBtn" type="button" aria-label="Play"><i class="bi bi-play-fill fs-4"></i></button>
+          <button class="btn btn-outline-secondary btn-sm" id="ff10" type="button">+10s</button>
+          <button class="btn btn-outline-secondary btn-sm" id="ff30" type="button">+30s</button>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <button class="btn btn-link btn-sm p-0" id="muteBtn" type="button" aria-label="Mute"><i class="bi bi-volume-up fs-5" id="volIcon"></i></button>
+          <input type="range" class="form-range" id="volumeSlider" min="0" max="100" value="100" aria-label="Volume">
+        </div>
+        <div class="small text-body-secondary mt-2 d-none d-md-block">
+          <kbd>Space</kbd> play/pause, <kbd>←</kbd><kbd>→</kbd> 10 seconds, <kbd>[</kbd><kbd>]</kbd> mark clip, <kbd>M</kbd> mute
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header p-0">
+        <button class="btn w-100 text-start d-flex align-items-center px-3 py-2 fw-semibold" type="button"
+                data-bs-toggle="collapse" data-bs-target="#clipPanel" aria-expanded="false" aria-controls="clipPanel" id="clipToggle">
+          <i class="bi bi-scissors me-2"></i>Make a clip<i class="bi bi-chevron-down ms-auto"></i>
+        </button>
+      </div>
+      <div class="collapse" id="clipPanel"><div class="card-body">
+        <div class="row g-2 mb-2">
+          <div class="col-6 d-grid"><button class="btn btn-outline-primary btn-sm" id="markClipStart" type="button">Start here</button></div>
+          <div class="col-6 d-grid"><button class="btn btn-outline-primary btn-sm" id="markClipEnd" type="button">End here</button></div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small mb-1" for="clipStart">Start</label>
+            <input class="form-control form-control-sm font-monospace" id="clipStart" placeholder="hh:mm:ss" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="col-6">
+            <label class="form-label small mb-1" for="clipEnd">End</label>
+            <input class="form-control form-control-sm font-monospace" id="clipEnd" placeholder="hh:mm:ss" inputmode="numeric" autocomplete="off">
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 mb-3 small">
+          <span class="text-body-secondary">Widen by</span>
+          <button class="btn btn-outline-secondary btn-sm" id="pad5" type="button">5s</button>
+          <button class="btn btn-outline-secondary btn-sm" id="pad10" type="button">10s</button>
+          <span class="ms-auto fw-semibold" id="clipDuration"></span>
+        </div>
+        <label class="form-label small mb-1" for="clipNotifyEmail">Email me the link <span class="text-body-secondary">(optional)</span></label>
+        <input type="email" class="form-control form-control-sm mb-3" id="clipNotifyEmail" placeholder="you@example.com" autocomplete="email">
+        <div class="d-flex gap-2">
+          <button class="btn btn-primary flex-grow-1" id="makeClipBtn" type="button" disabled><i class="bi bi-download me-1"></i>Make clip</button>
+          <button class="btn btn-outline-secondary" id="clearClip" type="button">Clear</button>
+        </div>
+        <div id="clipStatus" class="small mt-2" aria-live="polite"></div>
+      </div></div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center">
+        <span class="fw-semibold me-auto">Silences</span>
+        <span class="small text-body-secondary" id="silenceSummary"></span>
+      </div>
+      <div class="list-group list-group-flush" id="silenceList">
+        <div class="list-group-item small placeholder-glow"><span class="placeholder col-4"></span></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3">
+  <div class="toast align-items-center border-0 text-bg-dark" id="toast" role="status" aria-live="polite" aria-atomic="true" data-bs-delay="1800">
+    <div class="d-flex"><div class="toast-body" id="toastBody"></div></div>
+  </div>
+</div>
+
+<script type="application/json" id="playerData">{{ dict({
+  "station": station, "date": date, "tz": station_tz, "tzOffsetMin": tz_offset_min, "today": today
+}, **page_extras)|tojson }}</script>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('player.js') }}"></script>
+{% endblock %}

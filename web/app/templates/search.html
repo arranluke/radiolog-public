@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}{{ (q or title or song_label) ~ ' – ' if searched and (q or title or song_label) }}Search metadata – {{ app_name }}{% endblock %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% block content %}
+{% set tab = 'search' %}{% include "_metadata_tabs.html" ignore missing %}
+{% if not has_extras %}<h1 class="h3 mb-4">Search</h1>{% endif %}
+
+<form method="get" action="/metadata/search" class="row g-2 align-items-end mb-4" role="search">
+  <div class="col-md-5 col-lg-4">
+    <label class="form-label small mb-1" for="q">Track or artist</label>
+    <input class="form-control" type="search" id="q" name="q" value="{{ q }}" placeholder="e.g. dua lipa houdini" autofocus autocomplete="off">
+  </div>
+  <div class="col-sm-5 col-md-3">
+    <label class="form-label small mb-1" for="station">Station</label>
+    <select class="form-select" id="station" name="station">
+      <option value="">All stations</option>
+      {% for s in stations %}<option value="{{ s.name }}" {{ 'selected' if s.name == station }}>{{ s.display_name or s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-4 col-md-2">
+    <label class="form-label small mb-1" for="period">When</label>
+    <select class="form-select" id="period" name="period">
+      {% for key, (label, _) in periods.items() %}<option value="{{ key }}" {{ 'selected' if key == period }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Search</button></div>
+</form>
+
+{% if not searched %}
+<div class="text-center text-body-secondary py-5">
+  <i class="bi bi-music-note-list display-5 d-block mb-3"></i>
+  <p class="mb-1">Find every time a track played.</p>
+  <p class="small">Type part of a title or artist. Every word must match, in any order.
+  </p>
+</div>
+{% elif not plays %}
+<div class="text-center text-body-secondary py-5">
+  <i class="bi bi-search display-6 d-block mb-3"></i>
+  <p class="mb-1">No plays found{{ ' for “' ~ (title or q or song_label) ~ '”' if (title or q or song_label) }}.</p>
+  <p class="small">Try fewer words, a different station, or a longer period.</p>
+</div>
+{% else %}
+
+{% if song %}
+<div class="alert alert-light border d-flex align-items-center gap-2 py-2">
+  <span class="me-auto">Every play of <strong>{{ song_label or 'this song' }}</strong>, however each station spelled it</span>
+  <a class="btn btn-sm btn-outline-secondary" href="?{{ {'q': q, 'station': station, 'period': period}|urlencode }}">Clear</a>
+</div>
+{% endif %}
+{% if title %}
+<div class="alert alert-light border d-flex align-items-center gap-2 py-2">
+  <span class="me-auto">Showing exact title <strong>{{ title }}</strong></span>
+  <a class="btn btn-sm btn-outline-secondary" href="?{{ {'q': q, 'station': station, 'period': period}|urlencode }}">Show all matches</a>
+</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card">
+      <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <span class="fw-semibold me-auto">{{ total }} play{{ 's' if total != 1 }}, newest first</span>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ csv_url }}"><i class="bi bi-download me-1"></i>Download CSV</a>
+      </div>
+      <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Played (station time)</th>{% if not station %}<th>Station</th>{% endif %}<th>Track</th><th class="text-end">Listen</th></tr></thead>
+        <tbody>
+        {% for p in plays %}
+        <tr>
+          <td class="text-nowrap"><span class="text-body-secondary">{{ p.weekday }} {{ p.date }}</span> {{ p.time }} <span class="small text-body-secondary">{{ p.tz }}</span></td>
+          {% if not station %}<td class="text-nowrap">{{ p.label }}</td>{% endif %}
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              {% if p.image %}<img class="np-thumb" src="{{ p.image }}" alt="" loading="lazy" data-hide-on-error>{% endif %}
+              <span>{{ p.title }}{% if p.sent_as %}<span class="d-block small text-body-secondary" title="What the station sent">Sent as: {{ p.sent_as }}</span>{% endif %}</span>
+            </div>
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{{ p.listen_url }}" title="Open the player at this play"><i class="bi bi-play-fill"></i> Listen</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ p.clip_url }}" title="Open the player with a clip of this play"><i class="bi bi-scissors"></i><span class="visually-hidden"> Make a clip</span></a>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if truncated %}<div class="card-footer small text-body-secondary">Showing the newest {{ row_limit }} of {{ total }}. The CSV has them all.</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card mb-3">
+      <div class="card-header fw-semibold">By station</div>
+      <ul class="list-group list-group-flush">
+        {% for r in by_station %}
+        {% set st = info.get(r.station, {}) %}
+        <li class="list-group-item">
+          <div class="d-flex align-items-center">
+            <a class="me-auto text-decoration-none" href="?{{ {'q': q, 'title': title, 'station': r.station, 'period': period}|urlencode }}">{{ st.display_name or r.station }}</a>
+            <span class="fw-semibold">{{ r.n }}×</span>
+          </div>
+          <div class="small text-body-secondary">Last {{ r.last_at|ago }}{% if r.n > 1 %}, first {{ r.first_at|ago }}{% endif %}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% if titles|length > 1 %}
+    <div class="card">
+      <div class="card-header fw-semibold">Matching titles</div>
+      <ul class="list-group list-group-flush">
+        {% for t in titles %}
+        <li class="list-group-item d-flex align-items-center gap-2">
+          <a class="me-auto text-decoration-none" href="?{{ {'q': q, 'title': t.title, 'station': station, 'period': period}|urlencode }}" title="Only this exact title">{{ t.title }}</a>
+          <span class="small text-body-secondary text-nowrap">{{ t.n }}×</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,2 @@
+This repository is generated: each release replaces every file in it.
+Please open an issue rather than a pull request.

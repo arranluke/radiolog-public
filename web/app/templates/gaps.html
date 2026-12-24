@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Gaps – {{ app_name }}{% endblock %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+  <div class="me-auto">
+    <h1 class="h3 mb-0">Gaps</h1>
+    <div class="text-body-secondary">Recent silences across {{ 'your stations' if not station else (info[station].display_name or station) }}</div>
+  </div>
+</div>
+
+<div class="card mb-4" id="liveCard">
+  <div class="card-header d-flex align-items-center gap-2">
+    <span class="fw-semibold me-auto">Right now</span>
+    <span class="small text-body-secondary d-flex align-items-center gap-1" id="liveState">
+      <span class="status-dot bg-secondary" id="liveDot"></span><span id="liveText">Connecting…</span>
+    </span>
+  </div>
+  <div class="alert alert-warning rounded-0 border-0 border-bottom mb-0 small" id="liveWarning" hidden></div>
+  <div class="list-group list-group-flush" id="liveList">
+    <div class="list-group-item text-body-secondary small">Checking stations…</div>
+  </div>
+  <div class="card-footer small" id="liveRefresh" hidden>
+    Silences have started or ended since this page loaded. <a href="" id="liveRefreshLink">Refresh the list</a>
+  </div>
+</div>
+
+<form method="get" class="row g-2 align-items-end mb-4" id="gapFilters">
+  <div class="col-sm-4 col-lg-3">
+    <label class="form-label small mb-1" for="station">Station</label>
+    <select class="form-select" id="station" name="station">
+      <option value="">All stations</option>
+      {% for s in stations %}<option value="{{ s.name }}" {{ 'selected' if s.name == station }}>{{ s.display_name or s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-4 col-lg-2">
+    <label class="form-label small mb-1" for="period">Period</label>
+    <select class="form-select" id="period" name="period">
+      {% for key, (label, _) in periods.items() %}<option value="{{ key }}" {{ 'selected' if key == period }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-4 col-lg-3">
+    <label class="form-label small mb-1" for="min">Length</label>
+    <select class="form-select" id="min" name="min">
+      {% for key, label in min_durations.items() %}<option value="{{ key }}" {{ 'selected' if key == min_secs }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <noscript><div class="col-auto"><button class="btn btn-primary" type="submit">Show</button></div></noscript>
+</form>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small">Silences</div>
+    <div class="fs-3 fw-semibold">{{ summary.count }}</div>
+  </div></div></div>
+  <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small">Total silent time</div>
+    <div class="fs-3 fw-semibold">{{ summary.secs|dur }}</div>
+  </div></div></div>
+  <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small">Stations affected</div>
+    <div class="fs-3 fw-semibold">{{ summary.stations }}</div>
+  </div></div></div>
+  <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body">
+    <div class="text-body-secondary small">Off air or silent now</div>
+    <div class="fs-3 fw-semibold {{ 'text-danger' if summary.ongoing }}" id="liveCount">{{ summary.ongoing }}</div>
+  </div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card">
+      <div class="card-header fw-semibold">Most recent first</div>
+      {% if events %}
+      <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Station</th><th>When (station time)</th><th class="text-end">Length</th><th class="text-end">Listen</th></tr></thead>
+        <tbody>
+        {% for e in events %}
+          <tr class="{{ 'table-danger' if e.ongoing }}">
+            <td>
+              {% if not station %}<a class="text-decoration-none fw-semibold" href="?{{ {'station': e.station, 'period': period, 'min': min_secs}|urlencode }}" title="Only show {{ e.label }}">{{ e.label }}</a>
+              {% else %}<span class="fw-semibold">{{ e.label }}</span>{% endif %}
+            </td>
+            <td class="text-nowrap">
+              <span class="text-body-secondary">{{ e.date }}</span>
+              {{ e.start }}{% if e.end %} to {{ e.end }}{% endif %}
+              <span class="small text-body-secondary">{{ e.tz }}</span>
+            </td>
+            <td class="text-end text-nowrap">
+              {% if e.ongoing %}<span class="badge text-bg-danger">Still silent</span> {{ e.secs|dur }}
+              {% elif e.stale %}<span class="text-body-secondary" title="The recorder restarted before this silence ended">Unknown</span>
+              {% else %}{{ e.secs|dur }}{% endif %}
+            </td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-primary" href="{{ e.listen_url }}" title="Open the player 10 seconds before this silence"><i class="bi bi-play-fill"></i> Listen</a>
+              <a class="btn btn-sm btn-outline-secondary" href="{{ e.clip_url }}" title="Open the player with a clip around this silence"><i class="bi bi-scissors"></i><span class="visually-hidden"> Make a clip</span></a>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if truncated %}<div class="card-footer small text-body-secondary">Showing the latest {{ row_limit }}. Narrow the period or pick a station to see older ones.</div>{% endif %}
+      {% else %}
+      <div class="card-body text-center text-body-secondary py-5">
+        <i class="bi bi-check-circle display-6 d-block mb-2 text-success"></i>
+        No silences {{ 'of that length ' if min_secs != '0' }}in this period.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card">
+      <div class="card-header fw-semibold">By station</div>
+      {% if by_station %}
+      <ul class="list-group list-group-flush">
+        {% for r in by_station %}
+        <li class="list-group-item d-flex align-items-center gap-2">
+          <a class="me-auto text-decoration-none" href="?{{ {'station': r.station, 'period': period, 'min': min_secs}|urlencode }}">{{ info[r.station].display_name or r.station if r.station in info else r.station }}</a>
+          <span class="small text-body-secondary">{{ r.n }} × </span>
+          <span class="fw-semibold">{{ (r.secs or 0)|int|dur }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="card-body small text-body-secondary">Nothing to show.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset('gaps.js') }}"></script>
+<script nonce="{{ csp_nonce }}">
+  // Apply filters as soon as one changes
+  document.querySelectorAll('#gapFilters select').forEach(function (el) {
+    el.addEventListener('change', function () { el.form.submit(); });
+  });
+</script>
+{% endblock %}

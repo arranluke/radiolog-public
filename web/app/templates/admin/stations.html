@@ -1,0 +1,458 @@
+{% extends "base.html" %}
+{% block title %}Stations – {{ app_name }}{% endblock %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% macro group(status) %}{{ 'attention' if status in ('offair', 'silent', 'stopped', 'degraded', 'unknown') else 'stopped' if status == 'disabled' else 'running' }}{% endmacro %}
+{% block content %}
+{% set total = rows|length %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+  <div class="me-auto">
+    <h1 class="h3 mb-0">Stations</h1>
+    <div class="text-body-secondary small">
+      {{ total }} station{{ '' if total == 1 else 's' }} · <span title="Recordings on disk, all stations"><i class="bi bi-hdd me-1"></i>{{ storage_total|filesize }} kept</span> · <span id="liveIndicator"><span class="status-dot bg-success me-1"></span>Updates by itself</span>
+    </div>
+  </div>
+  <a class="btn btn-primary" href="/admin/stations/new"><i class="bi bi-plus-lg me-1"></i>Add station</a>
+  <div class="dropdown">
+    <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="More">
+      <i class="bi bi-three-dots"></i><span class="visually-hidden">More</span>
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end">
+      <li>
+        <form method="post" action="/admin/reload">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="dropdown-item" type="submit"><i class="bi bi-arrow-repeat me-2"></i>Sync recorder now</button>
+        </form>
+      </li>
+      <li><a class="dropdown-item" href="#systemHealth" data-bs-toggle="collapse"><i class="bi bi-heart-pulse me-2"></i>System health</a></li>
+      <li><a class="dropdown-item" href="/admin/activity?kind=stations"><i class="bi bi-clock-history me-2"></i>Station activity</a></li>
+    </ul>
+  </div>
+</div>
+
+{% if health.problems %}
+<div class="alert alert-danger d-flex gap-3 align-items-start">
+  <i class="bi bi-exclamation-octagon-fill fs-4 lh-1"></i>
+  <div class="me-auto">
+    {% for p in health.problems %}<div>{{ p }}</div>{% endfor %}
+  </div>
+  <form method="post" action="/admin/reload">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-sm btn-outline-danger text-nowrap" type="submit"><i class="bi bi-arrow-repeat me-1"></i>Sync recorder</button>
+  </form>
+</div>
+{% endif %}
+
+{# Recorders: one card each, drawn (and kept up to date) by the script below #}
+{% if recorders %}
+<section class="mb-4" aria-labelledby="recordersHeading">
+  <h2 class="h6 text-body-secondary mb-2" id="recordersHeading"><i class="bi bi-hdd-network me-1"></i>Recorders</h2>
+  <div class="row g-3" id="recorderCards"></div>
+</section>
+{% endif %}
+<script type="application/json" id="recordersData">{{ recorders|tojson }}</script>
+
+{# Summary: each card is also a filter #}
+<div class="row g-3 mb-4" id="summaryCards">
+  <div class="col-6 col-lg-3">
+    <button type="button" class="card stat-card h-100 w-100 text-start" data-filter="running">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="stat-icon bg-success-subtle text-success-emphasis"><i class="bi bi-record-circle"></i></div>
+        <div><div class="text-body-secondary small">Recording</div>
+          <div class="fs-3 fw-semibold lh-1" data-count="running">{{ counts.running }}</div></div>
+      </div>
+    </button>
+  </div>
+  <div class="col-6 col-lg-3">
+    <button type="button" class="card stat-card h-100 w-100 text-start" data-filter="attention">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="stat-icon {{ 'bg-danger-subtle text-danger-emphasis' if counts.attention else 'bg-body-secondary text-body-secondary' }}" id="attentionIcon"><i class="bi bi-exclamation-triangle"></i></div>
+        <div><div class="text-body-secondary small">Need attention</div>
+          <div class="fs-3 fw-semibold lh-1 {{ 'text-danger' if counts.attention }}" data-count="attention">{{ counts.attention }}</div></div>
+      </div>
+    </button>
+  </div>
+  <div class="col-6 col-lg-3">
+    <button type="button" class="card stat-card h-100 w-100 text-start" data-filter="stopped">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="stat-icon bg-body-secondary text-body-secondary"><i class="bi bi-stop-circle"></i></div>
+        <div><div class="text-body-secondary small">Stopped</div>
+          <div class="fs-3 fw-semibold lh-1" data-count="disabled">{{ counts.disabled }}</div></div>
+      </div>
+    </button>
+  </div>
+  <div class="col-6 col-lg-3">
+    <a class="card stat-card h-100 text-decoration-none" href="/gaps?period=24h">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="stat-icon bg-warning-subtle text-warning-emphasis"><i class="bi bi-volume-mute"></i></div>
+        <div><div class="text-body-secondary small">Silences, last 24h</div>
+          <div class="fs-3 fw-semibold lh-1 text-body" data-count="silences">{{ rows|sum(attribute='silence_24h') }}</div></div>
+      </div>
+    </a>
+  </div>
+</div>
+
+<form method="post" action="/admin/stations/bulk" id="bulkForm">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card shadow-sm">
+  <div class="card-header d-flex flex-wrap align-items-center gap-2 py-2" id="toolbar">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Show">
+      <input type="radio" class="btn-check" name="show" id="show-all" value="" checked autocomplete="off">
+      <label class="btn btn-outline-secondary" for="show-all">All <span class="text-body-secondary ms-1">{{ total }}</span></label>
+      <input type="radio" class="btn-check" name="show" id="show-attention" value="attention" autocomplete="off">
+      <label class="btn btn-outline-secondary" for="show-attention">Need attention <span class="badge rounded-pill text-bg-danger ms-1" data-count="attention" {{ 'hidden' if not counts.attention }}>{{ counts.attention }}</span></label>
+      <input type="radio" class="btn-check" name="show" id="show-running" value="running" autocomplete="off">
+      <label class="btn btn-outline-secondary" for="show-running">Recording</label>
+      <input type="radio" class="btn-check" name="show" id="show-stopped" value="stopped" autocomplete="off">
+      <label class="btn btn-outline-secondary" for="show-stopped">Stopped</label>
+    </div>
+    <div class="form-check form-switch mb-0 small ms-1">
+      <input class="form-check-input" type="checkbox" role="switch" id="groupByRecorder">
+      <label class="form-check-label" for="groupByRecorder">Group by recorder</label>
+    </div>
+    <div class="input-group input-group-sm ms-auto" style="max-width: 18rem">
+      <span class="input-group-text"><i class="bi bi-search"></i></span>
+      <input class="form-control" type="search" id="stationFilter" placeholder="Find a station" aria-label="Find a station">
+    </div>
+  </div>
+
+  <div class="card-header d-none flex-wrap align-items-center gap-2 sticky-top bg-primary-subtle border-primary-subtle" id="bulkBar" style="top: 3.6rem; z-index: 5">
+    <span class="fw-semibold me-2" id="bulkCount"></span>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Recording">
+      <button class="btn btn-light border" name="action" value="enable" type="submit"><i class="bi bi-play-fill text-success me-1"></i>Start recording</button>
+      <button class="btn btn-light border" name="action" value="disable" type="submit"
+              data-confirm-bulk="Stop recording {n}? Existing recordings are kept."><i class="bi bi-stop-fill text-danger me-1"></i>Stop recording</button>
+    </div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Silence emails">
+      <button class="btn btn-light border" name="action" value="alerts_on" type="submit"><i class="bi bi-envelope me-1"></i>Emails on</button>
+      <button class="btn btn-light border" name="action" value="alerts_off" type="submit"><i class="bi bi-envelope-slash me-1"></i>Emails off</button>
+    </div>
+    <button class="btn btn-sm btn-danger" name="action" value="delete" type="submit"
+            data-confirm-bulk="Delete {n}? Recording stops and their settings are removed. Recordings on disk are kept."><i class="bi bi-trash me-1"></i>Delete</button>
+    <button class="btn btn-sm btn-link ms-auto" type="button" id="bulkClear">Clear selection</button>
+  </div>
+
+  <div class="table-responsive">
+  <table class="table table-hover align-middle mb-0" id="stationTable">
+    <thead class="thead-soft"><tr>
+      <th style="width: 2.5rem"><input class="form-check-input" type="checkbox" id="selectAll" aria-label="Select all shown stations"></th>
+      <th>Station</th>
+      <th>Status</th>
+      <th>Now playing</th>
+      <th class="text-nowrap">Last audio</th>
+      <th class="text-end text-nowrap" title="Silence events in the last 24 hours">Silences 24h</th>
+      <th class="text-end" title="Recordings on disk">Kept</th>
+      <th class="text-center" title="Silence emails">Emails</th>
+      <th class="text-end">Actions</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set s = r.s %}
+      <tr data-name="{{ s.name|lower }} {{ (s.display_name or '')|lower }}" data-station="{{ s.name }}" data-group="{{ group(r.status) }}" data-node="{{ r.live.node or '' }}">
+        <td><input class="form-check-input row-check" type="checkbox" name="names" value="{{ s.name }}" aria-label="Select {{ s.name }}"></td>
+        <td>
+          <a class="fw-semibold text-decoration-none" href="/admin/stations/{{ s.id }}">{{ s.display_name or s.name }}</a>
+          <div class="small text-body-secondary">
+            {% if s.display_name %}{{ s.name }} · {% endif %}{{ s.bitrate }}{% if s.metadata_type == 'copy' %} · <i class="bi bi-link-45deg" title="Track info copied from {{ s.metadata_source }}"></i>{{ s.metadata_source }}{% endif %}
+          </div>
+        </td>
+        <td class="text-nowrap">
+          <span class="badge text-bg-{{ r.badge[0] }}" data-cell="badge">{{ r.badge[1] }}</span>
+          <div class="small text-body-secondary" data-cell="node">{% if r.live.node %}{{ r.live.node }}{% if r.live.handing_over %} → moving{% endif %}{% endif %}</div>
+        </td>
+        <td class="small" data-cell="np">
+          {% if r.np %}
+          <div class="d-flex align-items-center gap-2">
+            {% if r.np.song_image|https %}<img class="np-thumb" width="36" height="36" src="{{ r.np.song_image|https }}" alt="" loading="lazy" data-hide-on-error>{% endif %}
+            <div class="min-w-0"><div class="text-truncate text-truncate-240" title="{{ r.np.title }}">{{ r.np.label }}</div>
+              <div class="text-body-secondary">{{ r.np.ts|ago }}</div></div>
+          </div>
+          {% elif s.metadata_type == 'none' %}<span class="text-body-secondary">Track info off</span>
+          {% else %}<span class="text-body-secondary">—</span>{% endif %}
+        </td>
+        <td class="small text-nowrap" data-cell="last_seen">{{ r.live.last_seen|ago if r.live.last_seen else '—' }}</td>
+        <td class="text-end" data-cell="silences">{% if r.silence_24h %}<a class="link-danger fw-semibold" href="/gaps?station={{ s.name }}&period=24h" title="See these silences">{{ r.silence_24h }}</a>{% else %}<span class="text-body-secondary">0</span>{% endif %}</td>
+        {% set kept = storage.get(s.name) %}
+        <td class="text-end text-nowrap small" {% if kept and kept.bytes %}title="{{ kept.secs|span }} of audio, since {{ kept.oldest|local('%-d %b') }}"{% endif %}>
+          {% if kept and kept.bytes %}<span class="fw-semibold">{{ kept.bytes|filesize }}</span>
+          <div class="text-body-secondary">{{ s.retention_days }} day{{ 's' if s.retention_days != 1 }}</div>
+          {% else %}<span class="text-body-secondary">—</span>{% endif %}
+        </td>
+        <td class="text-center">{% if s.silence_alerts %}<i class="bi bi-envelope-check text-success" title="Alert emails on"></i><span class="visually-hidden">On</span>{% else %}<i class="bi bi-envelope-slash text-body-tertiary" title="Alert emails off"></i><span class="visually-hidden">Off</span>{% endif %}</td>
+        <td class="text-end text-nowrap">
+          {% if s.enabled %}
+          <button class="btn btn-sm btn-outline-secondary" type="submit" formaction="/admin/stations/{{ s.name }}/restart"
+                  data-confirm="Restart {{ s.name }}? A few seconds of audio will be missed." title="Reconnect to the stream">
+            <i class="bi bi-arrow-clockwise"></i><span class="d-none d-xl-inline ms-1">Restart</span></button>
+          <button class="btn btn-sm btn-outline-danger" type="submit" formaction="/admin/stations/{{ s.name }}/disable"
+                  data-confirm="Stop recording {{ s.name }}? Existing recordings are kept." title="Stop recording">
+            <i class="bi bi-stop-fill"></i><span class="d-none d-xl-inline ms-1">Stop</span></button>
+          {% else %}
+          <button class="btn btn-sm btn-outline-success" type="submit" formaction="/admin/stations/{{ s.name }}/enable" title="Start recording">
+            <i class="bi bi-play-fill"></i><span class="d-none d-xl-inline ms-1">Start</span></button>
+          {% endif %}
+          <a class="btn btn-sm btn-outline-primary" href="/admin/stations/{{ s.id }}" title="Everything about this station">
+            <span class="d-none d-xl-inline me-1">Open</span><i class="bi bi-chevron-right"></i></a>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9" class="text-center py-5 text-body-secondary">
+        <i class="bi bi-broadcast display-6 d-block mb-2"></i>
+        No stations yet. <a href="/admin/stations/new">Add your first station</a>.
+      </td></tr>
+    {% endfor %}
+      <tr id="noMatches" hidden><td colspan="9" class="text-center py-4 text-body-secondary">No stations match.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+</form>
+
+{# System health: tucked away unless something's wrong #}
+<div class="collapse {{ 'show' if health.problems }} mt-4" id="systemHealth">
+  <div class="card"><div class="card-body small">
+    <h2 class="h6 mb-3"><i class="bi bi-heart-pulse me-1"></i>System health</h2>
+    <div class="row g-3">
+      <div class="col-sm-6 col-lg-3"><div class="text-body-secondary">Recorder</div>
+        {% if recorder_ok %}<span class="text-success">Responding</span>{% else %}<span class="text-danger">Not responding</span>{% endif %}</div>
+      <div class="col-sm-6 col-lg-3"><div class="text-body-secondary">Redis</div>
+        {% if health.redis_ok %}<span class="text-success">Connected</span>{% if health.redis.used_memory %} · {{ health.redis.used_memory }}{% endif %}
+        {% else %}<span class="text-danger">{{ health.redis.reason or health.redis.message or 'Unavailable' }}</span>{% endif %}</div>
+      {% if recorder_ok %}
+      <div class="col-sm-6 col-lg-3"><div class="text-body-secondary">Unsaved database writes</div>
+        <span class="{{ 'text-warning' if recorder.db_write_backlog > 100 }}">{{ recorder.db_write_backlog }}</span></div>
+      <div class="col-sm-6 col-lg-3"><div class="text-body-secondary">Files being finalised</div>{{ recorder.finalise_backlog }}</div>
+      {% endif %}
+      {% for n in health.nodes %}
+      <div class="col-sm-6 col-lg-3"><div class="text-body-secondary">Recorder {{ n.name }}</div>
+        {% if n.alive %}{{ n.stations }} station{{ '' if n.stations == 1 else 's' }}{% else %}<span class="text-danger">Offline</span>{% endif %}</div>
+      {% endfor %}
+    </div>
+  </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var f = document.getElementById('stationFilter');
+  var all = document.getElementById('selectAll'), bar = document.getElementById('bulkBar');
+  var rows = function () { return Array.from(document.querySelectorAll('#stationTable tbody tr[data-station]')); };
+  var visibleChecks = function () { return rows().filter(function (tr) { return !tr.hidden; }).map(function (tr) { return tr.querySelector('.row-check'); }); };
+  var checked = function () { return Array.from(document.querySelectorAll('.row-check:checked')); };
+  var show = function () { var el = document.querySelector('input[name="show"]:checked'); return el ? el.value : ''; };
+
+  function sync() {
+    var n = checked().length, vis = visibleChecks(), visChecked = vis.filter(function (c) { return c.checked; }).length;
+    bar.classList.toggle('d-none', n === 0);
+    bar.classList.toggle('d-flex', n > 0);
+    document.getElementById('bulkCount').textContent = n + (n === 1 ? ' station selected' : ' stations selected');
+    all.checked = vis.length > 0 && visChecked === vis.length;
+    all.indeterminate = visChecked > 0 && visChecked < vis.length;
+  }
+
+  // ---- Recorders: health cards, and grouping the table by recorder
+  var tbody = document.querySelector('#stationTable tbody'), noMatches = document.getElementById('noMatches');
+  var groupToggle = document.getElementById('groupByRecorder');
+  var recorders = JSON.parse(document.getElementById('recordersData').textContent || '[]');
+  rows().forEach(function (tr, i) { tr.dataset.idx = i; });  // the server's order, kept inside each group
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  }
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  function findRecorder(name) { return recorders.filter(function (r) { return r.name === name; })[0]; }
+
+  function drawRecorders() {
+    var box = document.getElementById('recorderCards');
+    if (!box) return;
+    box.innerHTML = recorders.map(function (r) {
+      var facts = [];
+      facts.push(r.state === 'offline' ? 'Last heartbeat ' + r.heartbeat : plural(r.recording, 'station') + ' recording');
+      if (r.attention) facts.push('<span class="text-danger">' + r.attention + ' need attention</span>');
+      if (r.pinned) facts.push(r.pinned + ' pinned here');
+      var tech = [];
+      if (r.state !== 'offline' && r.heartbeat) tech.push('Heartbeat ' + r.heartbeat);
+      if (r.ms != null) tech.push('answers in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s'));
+      if (r.db_write_backlog) tech.push(plural(r.db_write_backlog, 'unsaved write'));
+      if (r.finalise_backlog) tech.push(r.finalise_backlog + ' finalising');
+      return '<div class="col-sm-6 col-xl-4"><button type="button" class="card recorder-card h-100 w-100 text-start" data-recorder="' + escHtml(r.name) + '" title="Show its stations">' +
+        '<div class="card-body py-2 px-3 w-100">' +
+          '<div class="d-flex align-items-center gap-2">' +
+            '<span class="status-dot bg-' + r.colour + '"></span>' +
+            '<span class="fw-semibold">' + escHtml(r.name) + '</span>' +
+            (r.pinned_only ? '<span class="badge rounded-pill text-bg-light border fw-normal">Pinned stations only</span>' : '') +
+            '<span class="ms-auto small text-' + r.colour + '-emphasis">' + escHtml(r.label) + '</span>' +
+          '</div>' +
+          '<div class="small mt-1">' + facts.join(' · ') + '</div>' +
+          (tech.length ? '<div class="small text-body-secondary">' + tech.join(' · ') + '</div>' : '') +
+          (r.message ? '<div class="small text-danger text-truncate" title="' + escHtml(r.message) + '">' + escHtml(r.message) + '</div>' : '') +
+        '</div></button></div>';
+    }).join('');
+  }
+
+  // Which group a row belongs in: the recorder recording it, or one of two
+  // catch-alls for stations nobody is recording.
+  function groupKey(tr) { return tr.dataset.group === 'stopped' ? '~stopped' : (tr.dataset.node || '~none'); }
+  function groupHeader(key) {
+    if (key === '~none') return '<i class="bi bi-exclamation-triangle text-danger me-1"></i>Not being recorded';
+    if (key === '~stopped') return '<i class="bi bi-stop-circle text-body-secondary me-1"></i>Stopped';
+    var r = findRecorder(key);
+    return '<span class="status-dot bg-' + (r ? r.colour : 'secondary') + ' me-2"></span>' + escHtml(key) +
+      (r ? ' <span class="fw-normal text-' + r.colour + '-emphasis ms-1">' + escHtml(r.label) + '</span>' : '') +
+      (r && r.pinned_only ? ' <span class="badge rounded-pill text-bg-light border fw-normal ms-1">Pinned stations only</span>' : '');
+  }
+  var lastLayout = null;
+  function regroup() {
+    var list = rows().sort(function (a, b) { return a.dataset.idx - b.dataset.idx; });
+    var layout = groupToggle.checked ? list.map(groupKey).join('|') : '';
+    if (layout === lastLayout) return;  // nothing moved: leave the table alone
+    lastLayout = layout;
+    tbody.querySelectorAll('tr.node-group').forEach(function (h) { h.remove(); });
+    if (!groupToggle.checked) { list.forEach(function (tr) { tbody.insertBefore(tr, noMatches); }); return; }
+    var order = recorders.map(function (r) { return r.name; });
+    list.forEach(function (tr) { var k = groupKey(tr); if (k.charAt(0) !== '~' && order.indexOf(k) === -1) order.push(k); });
+    order.push('~none', '~stopped');
+    order.forEach(function (k) {
+      var members = list.filter(function (tr) { return groupKey(tr) === k; });
+      if (!members.length) return;
+      var h = document.createElement('tr');
+      h.className = 'node-group'; h.dataset.key = k;
+      h.innerHTML = '<th colspan="9"><div class="d-flex align-items-center">' + groupHeader(k) +
+        '<span class="ms-auto fw-normal text-body-secondary grp-count"></span></div></th>';
+      tbody.insertBefore(h, noMatches);
+      members.forEach(function (tr) { tbody.insertBefore(tr, noMatches); });
+    });
+  }
+  function updateGroupHeaders() {
+    tbody.querySelectorAll('tr.node-group').forEach(function (h) {
+      var members = rows().filter(function (tr) { return groupKey(tr) === h.dataset.key; });
+      var vis = members.filter(function (tr) { return !tr.hidden; }).length;
+      h.hidden = vis === 0;
+      h.querySelector('.grp-count').textContent = vis === members.length ? plural(vis, 'station') : vis + ' of ' + members.length + ' shown';
+    });
+  }
+
+  function applyFilter() {
+    var q = f.value.trim().toLowerCase(), g = show(), shown = 0;
+    regroup();
+    rows().forEach(function (tr) {
+      tr.hidden = (q && tr.dataset.name.indexOf(q) === -1) || (g && tr.dataset.group !== g);
+      if (tr.hidden) tr.querySelector('.row-check').checked = false;  // only act on what you can see
+      else shown++;
+    });
+    document.getElementById('noMatches').hidden = shown > 0 || rows().length === 0;
+    document.querySelectorAll('#summaryCards [data-filter]').forEach(function (c) {
+      c.classList.toggle('active', c.dataset.filter === g);
+    });
+    try { sessionStorage.setItem('stationsShow', g); } catch (e) {}
+    updateGroupHeaders();
+    sync();
+  }
+
+  f.addEventListener('input', applyFilter);
+  document.querySelectorAll('input[name="show"]').forEach(function (r) { r.addEventListener('change', applyFilter); });
+  document.querySelectorAll('#summaryCards [data-filter]').forEach(function (c) {
+    c.addEventListener('click', function () {
+      var target = c.dataset.filter === show() ? '' : c.dataset.filter;  // click again to show all
+      document.getElementById('show-' + (target || 'all')).checked = true;
+      applyFilter();
+    });
+  });
+  all.addEventListener('change', function () { visibleChecks().forEach(function (c) { c.checked = all.checked; }); sync(); });
+  document.getElementById('stationTable').addEventListener('change', function (e) { if (e.target.classList.contains('row-check')) sync(); });
+  document.getElementById('bulkClear').addEventListener('click', function () { checked().forEach(function (c) { c.checked = false; }); sync(); });
+
+  // Confirm destructive bulk actions, naming the stations
+  document.getElementById('bulkForm').addEventListener('submit', function (e) {
+    var btn = e.submitter, msg = btn && btn.getAttribute('data-confirm-bulk');
+    if (!msg) return;
+    var names = checked().map(function (c) { return c.value; });
+    var list = names.length <= 8 ? names.join(', ') : names.slice(0, 8).join(', ') + ' and ' + (names.length - 8) + ' more';
+    if (!window.confirm(msg.replace('{n}', names.length + (names.length === 1 ? ' station' : ' stations') + ' (' + list + ')'))) e.preventDefault();
+  });
+
+  try { var saved = sessionStorage.getItem('stationsShow'); if (saved) document.getElementById('show-' + saved).checked = true; } catch (e) {}
+  try { groupToggle.checked = localStorage.getItem('stationsGroupBy') === 'recorder'; } catch (e) {}
+  groupToggle.addEventListener('change', function () {
+    try { localStorage.setItem('stationsGroupBy', groupToggle.checked ? 'recorder' : ''); } catch (e) {}
+    applyFilter();
+  });
+  // Clicking a recorder's card groups the table and jumps to its stations
+  var cards = document.getElementById('recorderCards');
+  if (cards) cards.addEventListener('click', function (e) {
+    var card = e.target.closest('[data-recorder]');
+    if (!card) return;
+    groupToggle.checked = true;
+    try { localStorage.setItem('stationsGroupBy', 'recorder'); } catch (err) {}
+    document.getElementById('show-all').checked = true; f.value = '';
+    applyFilter();
+    var h = Array.from(tbody.querySelectorAll('tr.node-group')).filter(function (x) { return x.dataset.key === card.dataset.recorder; })[0];
+    if (h) h.scrollIntoView({behavior: 'smooth', block: 'start'});
+  });
+  drawRecorders();
+  applyFilter();
+
+  // ---- Refresh status in place every 20s (keeps your selection and filter)
+  var indicator = document.getElementById('liveIndicator');
+  // Escapes quotes too, so it is safe inside attributes as well as text.
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  }
+  var GROUP = {offair: 'attention', silent: 'attention', stopped: 'attention', degraded: 'attention', unknown: 'attention', disabled: 'stopped', running: 'running'};
+
+  async function refresh() {
+    if (document.hidden) return;
+    try {
+      var res = await fetch('/admin/stations/status.json', {headers: {'Accept': 'application/json'}});
+      if (!res.ok) throw new Error(res.status);
+      var d = await res.json();
+      rows().forEach(function (tr) {
+        var st = d.stations[tr.dataset.station];
+        if (!st) return;
+        tr.dataset.group = GROUP[st.status] || 'running';
+        tr.dataset.node = st.node || '';
+        var b = tr.querySelector('[data-cell="badge"]');
+        b.className = 'badge text-bg-' + st.badge; b.textContent = st.label;
+        tr.querySelector('[data-cell="node"]').textContent = st.node ? st.node + (st.handing_over ? ' → moving' : '') : '';
+        tr.querySelector('[data-cell="last_seen"]').textContent = st.last_seen;
+        var np = tr.querySelector('[data-cell="np"]');
+        if (st.np_title) {
+          var title = np.querySelector('.text-truncate');
+          if (title && title.textContent !== st.np_title) { title.textContent = st.np_title; title.title = st.np_title; var img = np.querySelector('img'); if (img) img.remove(); }
+          else if (!title) np.innerHTML = '<div class="min-w-0"><div class="text-truncate text-truncate-240" title="' + esc(st.np_title) + '">' + esc(st.np_title) + '</div><div class="text-body-secondary"></div></div>';
+          var ago = np.querySelector('.text-body-secondary:last-child'); if (ago) ago.textContent = st.np_ago;
+        }
+        var sc = tr.querySelector('[data-cell="silences"]');
+        sc.innerHTML = st.silence_24h ? '<a class="link-danger fw-semibold" href="/gaps?station=' + encodeURIComponent(tr.dataset.station) + '&period=24h">' + st.silence_24h + '</a>' : '<span class="text-body-secondary">0</span>';
+      });
+      var c = d.counts;
+      document.querySelectorAll('[data-count]').forEach(function (el) {
+        var k = el.dataset.count;
+        if (k === 'silences') { el.textContent = Object.values(d.stations).reduce(function (a, s) { return a + s.silence_24h; }, 0); return; }
+        el.textContent = c[k] || 0;
+        if (k === 'attention') { el.classList.toggle('text-danger', c[k] > 0 && !el.classList.contains('badge')); if (el.classList.contains('badge')) el.hidden = !c[k]; }
+      });
+      document.getElementById('attentionIcon').className = 'stat-icon ' + (c.attention ? 'bg-danger-subtle text-danger-emphasis' : 'bg-body-secondary text-body-secondary');
+      indicator.innerHTML = '<span class="status-dot ' + (d.ok ? 'bg-success' : 'bg-warning') + ' me-1"></span>' + (d.ok ? 'Updated just now' : "Recorder isn't responding");
+      if (d.recorders) {
+        var changed = JSON.stringify(d.recorders.map(function (r) { return [r.name, r.colour, r.label, r.pinned_only]; })) !==
+                      JSON.stringify(recorders.map(function (r) { return [r.name, r.colour, r.label, r.pinned_only]; }));
+        recorders = d.recorders;
+        drawRecorders();
+        if (changed) lastLayout = null;  // redraw the group headings with the new health
+      }
+      applyFilter();
+    } catch (e) {
+      indicator.innerHTML = '<span class="status-dot bg-warning me-1"></span>Couldn’t refresh';
+    }
+  }
+  setInterval(refresh, 20000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+})();
+</script>
+{% endblock %}

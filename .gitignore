@@ -1,0 +1,11 @@
+.env
+config/stations.cache.json
+recordings/
+__pycache__/
+*.pyc
+redis/dump.rdb
+backups/
+*.bak
+.ruff_cache/
+.pytest_cache/
+.venv/

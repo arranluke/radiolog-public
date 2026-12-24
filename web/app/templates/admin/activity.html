@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Activity – {{ app_name }}{% endblock %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% block content %}
+{% include "admin/_tabs.html" %}
+
+<form method="get" class="d-flex flex-wrap align-items-center gap-2 mb-3" id="activityFilters">
+  <div class="btn-group btn-group-sm" role="group" aria-label="Show">
+    <a class="btn btn-outline-secondary {{ 'active' if not kind }}" href="?{{ {'station': station}|urlencode if station }}">Everything</a>
+    {% for key, (label, _) in groups.items() %}
+    <a class="btn btn-outline-secondary {{ 'active' if kind == key }}" href="?{{ {'kind': key, 'station': station}|urlencode if station else {'kind': key}|urlencode }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  {% if station %}
+  <span class="badge text-bg-primary fs-6 fw-normal d-inline-flex align-items-center gap-2">
+    Station: {{ station }}
+    <a class="link-light" href="?{{ {'kind': kind}|urlencode if kind }}" title="Show every station"><i class="bi bi-x-lg"></i></a>
+  </span>
+  {% endif %}
+  <span class="ms-auto small text-body-secondary">Latest 200 changes</span>
+</form>
+
+<div class="card shadow-sm">
+  {% if rows %}
+  <ul class="list-group list-group-flush">
+    {% for a in rows %}
+    {% set day = a.at|local('%A %-d %B') %}
+    {% if loop.first or day != loop.previtem.at|local('%A %-d %B') %}
+    <li class="list-group-item bg-body-tertiary small fw-semibold text-body-secondary py-1">{{ day }}</li>
+    {% endif %}
+    <li class="list-group-item d-flex gap-3 align-items-start">
+      <span class="activity-icon {{ 'text-' ~ a.tone if a.tone }}"><i class="bi {{ a.icon }}"></i></span>
+      <div class="me-auto min-w-0">
+        <div><span class="fw-semibold">{{ a.username or 'System' }}</span> <span>{{ a.text[0]|lower ~ a.text[1:] if a.username else a.text }}</span></div>
+        {% if a.changes %}
+        <ul class="list-unstyled small text-body-secondary mb-0 mt-1">
+          {% for label, old, new in a.changes %}<li>{{ label }}: {% if old %}<span class="text-decoration-line-through">{{ old }}</span> → {% endif %}<span class="text-body">{{ new }}</span></li>{% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+      <span class="small text-body-secondary text-nowrap" title="{{ a.at|local('%Y-%m-%d %H:%M:%S %Z') }}">{{ a.at|local('%H:%M') }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="card-body text-center py-5 text-body-secondary">Nothing to show{{ ' for this filter' if kind or station }}.</div>
+  {% endif %}
+</div>
+{% endblock %}

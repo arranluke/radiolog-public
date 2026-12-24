@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Add user' if is_new else 'Edit ' ~ u.username }} – {{ app_name }}{% endblock %}
+{% macro invalid(field) %}{{ ' is-invalid' if errors.get(field) }}{% endmacro %}
+{% macro feedback(field) %}{% if errors.get(field) %}<div class="invalid-feedback">{{ errors[field] }}</div>{% endif %}{% endmacro %}
+{% block content %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="/admin/users">Admin</a></li>
+  <li class="breadcrumb-item"><a href="/admin/users">Users</a></li>
+  <li class="breadcrumb-item active" aria-current="page">{{ 'Add user' if is_new else u.username }}</li>
+</ol></nav>
+<h1 class="h3 mb-4">{{ 'Add user' if is_new else 'Edit ' ~ u.username }}</h1>
+<div class="row"><div class="col-lg-7">
+<form method="post" class="card card-body" novalidate>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="mb-3">
+    <label class="form-label" for="username">Username</label>
+    {% if is_new %}
+    <input class="form-control{{ invalid('username') }}" id="username" name="username" value="{{ u.username }}"
+           autocomplete="off" autocapitalize="none" required>
+    {{ feedback('username') }}
+    {% else %}
+    <input class="form-control" id="username" value="{{ u.username }}" disabled>
+    {% endif %}
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="password">{{ 'Password' if is_new else 'New password' }}</label>
+    <input class="form-control{{ invalid('password') }}" id="password" name="password" type="password"
+           autocomplete="new-password" {{ 'required' if is_new }}>
+    {{ feedback('password') }}
+    <div class="form-text">{{ 'At least 10 characters.' if is_new else 'Leave blank to keep their current password. Setting one signs them out everywhere.' }}</div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="role">Role</label>
+    <select class="form-select{{ invalid('role') }}" id="role" name="role">
+      {% set labels = {'viewer': 'Viewer – player only', 'admin': 'Admin – manage stations, users and settings', 'owner': "Owner – admin that other admins can't change or delete"} %}
+      {% for r in roles %}<option value="{{ r }}" {{ 'selected' if u.role == r }}>{{ labels[r] }}</option>{% endfor %}
+    </select>
+    {{ feedback('role') }}
+  </div>
+  <fieldset class="mb-3" id="stationAccess">
+    <legend class="form-label fs-6">Stations they can listen to</legend>
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="checkbox" id="all_stations" name="all_stations" {{ 'checked' if u.all_stations }}>
+      <label class="form-check-label" for="all_stations">All stations, including ones added later</label>
+    </div>
+    <div id="stationPicks">
+      {% if station_names|length > 6 %}
+      <div class="d-flex gap-2 mb-2">
+        <input class="form-control form-control-sm" type="search" id="pickFilter" placeholder="Find a station" aria-label="Find a station">
+        <button class="btn btn-sm btn-outline-secondary text-nowrap" type="button" data-pick="all">Tick shown</button>
+        <button class="btn btn-sm btn-outline-secondary text-nowrap" type="button" data-pick="none">Untick all</button>
+      </div>
+      {% endif %}
+      <div class="border rounded p-2" style="max-height: 16rem; overflow-y: auto">
+        {% for st in station_names %}
+        <div class="form-check" data-pick-name="{{ st.name|lower }} {{ (st.display_name or '')|lower }}">
+          <input class="form-check-input" type="checkbox" name="stations" value="{{ st.name }}" id="st_{{ loop.index }}" {{ 'checked' if st.name in selected }}>
+          <label class="form-check-label" for="st_{{ loop.index }}">{{ st.display_name or st.name }}{% if st.display_name %} <span class="text-body-secondary small">{{ st.name }}</span>{% endif %}</label>
+        </div>
+        {% else %}<div class="text-body-secondary small">No stations yet.</div>{% endfor %}
+      </div>
+      <div class="form-text" id="pickCount"></div>
+    </div>
+  </fieldset>
+  <div class="form-check form-switch mb-4">
+    <input class="form-check-input" type="checkbox" role="switch" id="active" name="active" {{ 'checked' if u.active }}>
+    <label class="form-check-label" for="active">Account active (can sign in)</label>
+    {% if errors.get('active') %}<div class="text-danger small mt-1">{{ errors['active'] }}</div>{% endif %}
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-primary" type="submit">{{ 'Add user' if is_new else 'Save changes' }}</button>
+    <a class="btn btn-outline-secondary" href="/admin/users">Cancel</a>
+  </div>
+</form>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var role = document.getElementById('role'), all = document.getElementById('all_stations');
+  var access = document.getElementById('stationAccess'), picks = document.getElementById('stationPicks');
+  function sync() {
+    access.hidden = role.value !== 'viewer';
+    picks.hidden = all.checked;
+  }
+  role.addEventListener('change', sync); all.addEventListener('change', sync); sync();
+
+  var boxes = Array.from(document.querySelectorAll('#stationPicks input[name="stations"]'));
+  var count = document.getElementById('pickCount');
+  function counted() { var n = boxes.filter(function (b) { return b.checked; }).length; count.textContent = n + ' of ' + boxes.length + ' ticked'; }
+  boxes.forEach(function (b) { b.addEventListener('change', counted); }); counted();
+  var pf = document.getElementById('pickFilter');
+  if (pf) pf.addEventListener('input', function () {
+    var q = pf.value.trim().toLowerCase();
+    document.querySelectorAll('[data-pick-name]').forEach(function (el) { el.hidden = q && el.dataset.pickName.indexOf(q) === -1; });
+  });
+  document.querySelectorAll('[data-pick]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      boxes.forEach(function (b) {
+        if (btn.dataset.pick === 'none') b.checked = false;
+        else if (!b.closest('[data-pick-name]').hidden) b.checked = true;
+      });
+      counted();
+    });
+  });
+})();
+</script>
+{% endblock %}

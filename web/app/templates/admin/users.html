@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Users – {{ app_name }}{% endblock %}
+{% block main_class %}container-xxl py-4{% endblock %}
+{% block content %}
+{% include "admin/_tabs.html" %}
+<div class="d-flex align-items-center mb-3">
+  <p class="text-body-secondary mb-0 me-auto">{{ users|length }} account{{ '' if users|length == 1 else 's' }}</p>
+  <a class="btn btn-primary" href="/admin/users/new"><i class="bi bi-person-plus me-1"></i>Add user</a>
+</div>
+<div class="card shadow-sm"><div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+  <thead class="thead-soft"><tr><th>Username</th><th>Role</th><th>Stations</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr class="{{ 'text-body-secondary' if not u.active }}">
+    <td class="fw-semibold">{{ u.username }}{% if u.id == user.id %} <span class="badge text-bg-light border">You</span>{% endif %}</td>
+    <td>{% if u.role == 'owner' %}<span class="badge text-bg-primary"><i class="bi bi-shield-lock me-1"></i>Owner</span>{% elif u.role == 'admin' %}Admin{% else %}Viewer{% endif %}</td>
+    <td class="small">
+      {% if u.role in ('admin', 'owner') or u.all_stations %}All stations
+      {% elif u.station_list %}{{ u.station_list|join(', ') }}
+      {% else %}<span class="text-warning">None</span>{% endif %}
+    </td>
+    <td class="small">{{ u.last_login_at|ago if u.last_login_at else 'Never' }}</td>
+    <td>{% if u.active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Deactivated</span>{% endif %}</td>
+    <td class="text-end text-nowrap">
+      {% if u.role == 'owner' and not is_owner(user) %}
+      <span class="small text-body-secondary" title="Only an owner can change an owner's account"><i class="bi bi-lock"></i> Protected</span>
+      {% else %}
+      <a class="btn btn-sm btn-outline-secondary" href="/admin/users/{{ u.id }}/edit">Edit</a>
+      {% endif %}
+      {% if u.id != user.id and not (u.role == 'owner' and not is_owner(user)) %}
+      <form class="d-inline" method="post" action="/admin/users/{{ u.id }}/delete" data-confirm="Delete user {{ u.username }}?">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div></div>
+<p class="form-text mt-3">Owners and admins can manage stations, users and settings. Owners can't be changed or deleted by admins. Only an owner can edit an owner or make someone an owner. Viewers can only use the player, for the stations you give them.</p>
+{% endblock %}

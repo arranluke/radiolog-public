@@ -1,0 +1,9 @@
+{# Admin section: Users, Settings, Activity. Set `tab` before including. #}
+<div class="d-flex flex-wrap align-items-end gap-3 mb-4">
+  <h1 class="h3 mb-0 me-3">Admin</h1>
+  <ul class="nav nav-underline">
+    <li class="nav-item"><a class="nav-link {{ 'active' if tab == 'users' }}" href="/admin/users"><i class="bi bi-people me-1"></i>Users</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if tab == 'settings' }}" href="/admin/settings"><i class="bi bi-sliders me-1"></i>Settings</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if tab == 'activity' }}" href="/admin/activity"><i class="bi bi-clock-history me-1"></i>Activity</a></li>
+  </ul>
+</div>

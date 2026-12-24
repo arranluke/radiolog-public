@@ -1,0 +1,50 @@
+/* Timeline — the one custom component. Colours come from Bootstrap's
+   theme variables so it follows light/dark mode. */
+:root { --tl-h: 56px; }
+
+#timelineWrap {
+  position: relative; overflow-x: auto; overflow-y: hidden;
+  background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius); cursor: grab; user-select: none; -webkit-user-select: none;
+}
+#timelineWrap.dragging { cursor: grabbing; }
+#timelineWrap:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: 2px; }
+#timelineCanvas { position: relative; height: calc(var(--tl-h) + 24px); min-width: 100%; }
+#hourLabels { position: absolute; inset: 0 0 auto 0; height: 22px; pointer-events: none; }
+.hour-tick { position: absolute; top: 4px; transform: translateX(-50%); font-size: .7rem;
+  color: var(--bs-secondary-color); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.minute-tick { opacity: .7; font-size: .65rem; }
+.hour-tick-line { position: absolute; top: 22px; width: 1px; height: var(--tl-h);
+  background: var(--bs-border-color-translucent); pointer-events: none; }
+#trackBar { position: absolute; top: 22px; left: 0; right: 0; height: var(--tl-h);
+  background: var(--bs-secondary-bg); overflow: hidden; }
+
+.seg { position: absolute; top: 0; bottom: 0; }
+.seg-rec { background: var(--bs-success); cursor: pointer; }
+.seg-silence { cursor: pointer;
+  background: repeating-linear-gradient(135deg, var(--bs-danger) 0 3px, var(--bs-danger-border-subtle) 3px 6px); }
+.seg-silence { z-index: 2; }
+.seg-missing { background: repeating-linear-gradient(135deg, var(--bs-border-color) 0 2px, transparent 2px 6px); }
+
+#playhead { position: absolute; top: 22px; width: 2px; height: var(--tl-h); display: none;
+  background: var(--bs-primary); pointer-events: none; z-index: 5; }
+#playhead::before { content: ''; position: absolute; top: -6px; left: -4px;
+  border: 5px solid transparent; border-bottom-color: var(--bs-primary); }
+
+.tooltip-lite { position: fixed; display: none; z-index: 1080; pointer-events: none;
+  background: var(--bs-emphasis-color); color: var(--bs-body-bg); font-size: .75rem;
+  padding: .2rem .45rem; border-radius: var(--bs-border-radius-sm); white-space: nowrap; }
+
+.swatch { display: inline-block; width: .9rem; height: .6rem; border-radius: 2px; }
+.swatch-rec { background: var(--bs-success); }
+.swatch-silence { background: var(--bs-danger); }
+.swatch-missing { background: repeating-linear-gradient(135deg, var(--bs-border-color) 0 2px, transparent 2px 5px);
+  border: 1px solid var(--bs-border-color); }
+
+.play-btn { width: 3rem; height: 3rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+#playerCurrent { font-variant-numeric: tabular-nums; }
+.np-art { width: 40px; height: 40px; border-radius: .25rem; object-fit: cover; flex-shrink: 0;
+  background: var(--bs-secondary-bg); }
+.list-group-item-action { cursor: pointer; }
+
+.minute-tick-line { opacity: .45; }
